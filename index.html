@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Science Trail</title>
+<meta name="description" content="Fifty live experiments in one 3D voyage, from a rolling cart to the origin of life: physics, chemistry and life, each with theory, graphs and things to try.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b1026;
+  --bar-fade: rgba(11, 16, 38, 0.88);
+  --bar-clear: rgba(11, 16, 38, 0);
+  --panel: rgba(13, 18, 42, 0.78);
+  --panel-solid: #0e1430;
+  --panel-line: rgba(232, 236, 244, 0.14);
+  --well: rgba(232, 236, 244, 0.05);
+  --scrim: rgba(5, 8, 20, 0.5);
+  --text: #e8ecf4;
+  --muted: #a3adc9;
+  --btn: rgba(232, 236, 244, 0.08);
+  --btn-hover: rgba(232, 236, 244, 0.17);
+  --focus: #6ee7b7;
+  --level: #ffb547;
+  --level-tint: rgba(255, 181, 71, 0.13);
+  --level-ink: #0b1026;
+  --stamp: #ffd166;
+  --font-head: 'Space Grotesk', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --font-text: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --pad-l: max(16px, env(safe-area-inset-left, 0px));
+  --pad-r: max(16px, env(safe-area-inset-right, 0px));
+  --card-pad: 18px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 15px;
+  line-height: 1.45;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#scene:active { cursor: grabbing; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button, select { font: inherit; color: inherit; }
+
+/* ---- top bar */
+.bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 3;
+  display: flex; align-items: center; gap: 14px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) var(--pad-r) 16px var(--pad-l);
+  background: linear-gradient(to bottom, var(--bar-fade) 55%, var(--bar-clear));
+  pointer-events: none;
+}
+.bar > * { pointer-events: auto; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip {
+  position: fixed; z-index: 9; left: var(--pad-l); top: calc(8px + env(safe-area-inset-top, 0px));
+  padding: 8px 16px; border-radius: 999px; background: var(--panel-solid); border: 1px solid var(--focus);
+  color: var(--text); font-size: 14px; font-weight: 500; text-decoration: none; transform: translateY(-300%);
+}
+.skip:focus { transform: none; }
+.brand { flex: 0 0 auto; margin: 0; font-family: var(--font-head); font-weight: 700; font-size: 18px; letter-spacing: 0.01em; white-space: nowrap; }
+.bar-btns { flex: 0 0 auto; display: flex; gap: 8px; }
+/* The voyage switch (a prototype) hangs under the bar, so the island strip keeps its room. On a phone it is in the Menu. */
+#btn-voyage { position: fixed; right: var(--pad-r); top: calc(64px + env(safe-area-inset-top, 0px)); z-index: 3; }
+body.is-overview #btn-voyage { display: none; }
+/* Voyage: the journey so far, one stretch per part, along the top edge. */
+.voyage-line { position: fixed; z-index: 4; top: 0; left: 0; right: 0; height: 3px; display: none; gap: 3px; pointer-events: none; }
+body.is-voyage .voyage-line { display: flex; }
+.vl-seg { flex: 1 1 0; min-width: 0; background: rgba(232, 236, 244, 0.14); }
+.vl-fill { display: block; height: 100%; width: 0; transition: width 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.voyage-part {
+  position: fixed; z-index: 2; left: 50%; top: 22%; transform: translateX(-50%); margin: 0; width: max-content; max-width: calc(100% - 32px);
+  font-family: var(--font-head); font-weight: 700; font-size: clamp(22px, 3.4vw, 40px); letter-spacing: 0.01em; text-align: center;
+  text-shadow: 0 2px 18px rgba(5, 8, 20, 0.9); opacity: 0; pointer-events: none;
+}
+@keyframes part-name { 0% { opacity: 0; transform: translate(-50%, 12px); } 18% { opacity: 1; transform: translate(-50%, 0); } 75% { opacity: 1; } 100% { opacity: 0; } }
+.voyage-part.show { animation: part-name 2.8s ease both; }
+.lens { flex: 0 0 auto; }
+
+.trail {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end;
+  overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+  padding: 3px 4px 4px; scrollbar-width: none;
+}
+.trail::-webkit-scrollbar { display: none; }
+/* The strip is longer than its box: its ends fade where more steps lie beyond. The left end only dims, because
+   the name of the part in view rests there. */
+.trail.more-left { -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.4), #000 30px); mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.4), #000 30px); }
+.trail.more-right { -webkit-mask-image: linear-gradient(to left, transparent, #000 30px); mask-image: linear-gradient(to left, transparent, #000 30px); }
+.trail.more-left.more-right {
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.4), #000 30px, #000 calc(100% - 30px), transparent);
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 0.4), #000 30px, #000 calc(100% - 30px), transparent);
+}
+.trail-part { flex: 0 0 auto; padding: 0 10px; }
+.trail-part:first-child { margin-left: auto; }
+.trail-part:last-child { margin-right: auto; }
+.trail-part + .trail-part { border-left: 1px solid var(--panel-line); }
+.trail-name {
+  /* Sticky: while a long part scrolls through the strip, its name stays at the left end. */
+  position: sticky; left: 14px; width: max-content; max-width: 100%;
+  display: block; margin: 0 0 5px 1px; font-size: 11px; line-height: 1; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; color: var(--muted); opacity: 0.8;
+  transition: color 0.2s, opacity 0.2s;
+}
+.trail-part.here .trail-name { color: var(--level); opacity: 1; }
+.trail-dots { display: flex; gap: 4px; }
+.dot {
+  position: relative;
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid var(--panel-line); background: var(--btn);
+  font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums;
+  color: var(--muted); cursor: pointer; padding: 0;
+  transition: background-color 0.2s, color 0.2s;
+}
+.dot.coming { border-style: dashed; opacity: 0.7; }
+.dot:hover { background: var(--btn-hover); color: var(--text); }
+.dot[aria-current="step"] { background: var(--level); color: var(--level-ink); border-color: transparent; font-weight: 500; opacity: 1; }
+/* Visited: brighter number and a small mark at the lower right. */
+.dot.seen { color: var(--text); border-color: rgba(232, 236, 244, 0.42); }
+.dot.seen[aria-current="step"] { color: var(--level-ink); border-color: transparent; }
+.dot.seen::after {
+  content: ''; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--focus); border: 2px solid var(--bg);
+}
+/* Stamped: the island's quest is won. A star takes the place of the visited mark. */
+.dot.stamped::after { display: none; }
+.dot.stamped::before {
+  content: ''; position: absolute; right: -4px; top: -3px; width: 13px; height: 13px; background: var(--stamp);
+  clip-path: polygon(50% 0%, 62% 35%, 98% 35%, 68% 57%, 79% 92%, 50% 70%, 21% 92%, 32% 57%, 2% 35%, 38% 35%);
+}
+@keyframes stamp-in {
+  0% { transform: scale(3.2) rotate(-50deg); opacity: 0; }
+  60% { transform: scale(0.8) rotate(8deg); opacity: 1; }
+  100% { transform: none; }
+}
+.dot.stamp-in::before { animation: stamp-in 0.75s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.dot.guest { border-style: dashed; }
+/* Explore: one group. A head line (the short tour, or the part's name, and the switch between them) over one row:
+   the tour's stops, or the current part's dots with the other parts as numbered chips. */
+.trail-head { position: sticky; left: 3px; width: max-content; display: flex; align-items: center; gap: 10px; margin: 0 0 4px 1px; }   /* stays put while the row scrolls */
+.trail-head .trail-name { position: static; width: auto; max-width: none; margin: 0; }
+.trail-switch {
+  flex: 0 0 auto; border: 1px solid var(--panel-line); background: var(--btn); border-radius: 999px;
+  padding: 1px 10px; font-size: 12px; line-height: 1.5; font-weight: 500; color: var(--text); cursor: pointer; white-space: nowrap;
+  transition: background-color 0.2s;
+}
+.trail-switch:hover { background: var(--btn-hover); }
+.pchip {
+  flex: 0 0 auto; height: 26px; padding: 0 7px; border-radius: 8px;
+  border: 1px solid var(--panel-line); background: transparent; white-space: nowrap;
+  font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+.pchip:hover { background: var(--btn-hover); color: var(--text); }
+.pchip.seen { color: var(--text); border-color: rgba(232, 236, 244, 0.42); }
+.pchip.full { border-color: var(--focus); }
+
+.btn {
+  border: 1px solid var(--panel-line); background: var(--btn); border-radius: 999px;
+  padding: 7px 14px; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: background-color 0.2s;
+}
+.btn:hover:not(:disabled) { background: var(--btn-hover); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn[aria-pressed="true"] { background: var(--level); color: var(--level-ink); border-color: transparent; }
+.btn[aria-pressed="true"]:hover { background: var(--level); color: var(--level-ink); filter: brightness(1.1); }   /* still reads as on under the pointer */
+.btn.small { padding: 3px 10px; font-size: 12px; }
+.btn.primary { background: var(--level); color: var(--level-ink); border-color: transparent; font-weight: 600; padding: 10px 20px; font-size: 15px; }
+.btn.primary:hover:not(:disabled) { background: var(--level); filter: brightness(1.08); }
+.btn.on { border-color: var(--level); color: var(--level); }
+
+.chip {
+  display: inline-block; margin: 0; padding: 2px 9px; border-radius: 999px;
+  font-size: 11px; line-height: 1.5; font-weight: 600; letter-spacing: 0.03em; white-space: nowrap;
+  color: var(--level); background: var(--level-tint);
+}
+
+/* One backed line: the first-visit prompt, the overview prompt, or the start-up error. Under the bar; on a phone
+   while visiting, just above the card (the script sets top and bottom), clear of the demo in mid view. */
+.hint {
+  position: fixed; z-index: 2; left: 50%; transform: translateX(-50%);
+  top: calc(76px + env(safe-area-inset-top, 0px));
+  width: max-content; max-width: calc(100% - 32px);
+  margin: 0; padding: 4px 14px; border-radius: 14px;
+  background: rgba(14, 20, 48, 0.82); border: 1px solid var(--panel-line);
+  text-align: center; font-size: 13px; color: var(--text);
+  pointer-events: none; transition: opacity 0.8s;
+}
+.hint.gone { opacity: 0; }
+.hint:empty { display: none; }
+
+/* ---- card: a scrolling body over a footer that stays put */
+.card {
+  position: fixed; z-index: 3;
+  left: var(--pad-l); bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  width: min(420px, calc(100% - 32px)); max-height: calc(100% - 108px);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--panel-line); border-radius: 16px;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  transition: width 0.25s ease;
+}
+.card:focus { outline: none; }
+.card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.card.wide { width: min(520px, calc(100% - 32px)); }
+body.is-overview .card { display: none; }
+.card-scroll {
+  position: relative; flex: 1 1 auto; min-height: 0;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  padding: 12px var(--card-pad) 14px;
+}
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.step { margin: 0; font-size: 12px; color: var(--muted); letter-spacing: 0.02em; }
+.card h1 { margin: 6px 0 2px; font-family: var(--font-head); font-weight: 700; font-size: 28px; line-height: 1.1; color: var(--level); }
+.hook { margin: 6px 0 2px; font-size: 15px; font-weight: 500; line-height: 1.35; color: var(--text); }
+.tagline { margin: 0; font-size: 14px; color: var(--muted); }
+.card.collapsed #card-body { display: none; }
+.law {
+  margin: 10px 0 0; padding: 8px 12px; border-radius: 10px;
+  background: var(--level-tint); border: 1px solid var(--panel-line);
+  font-family: var(--font-mono); font-size: 14px; white-space: normal; overflow-wrap: anywhere;
+}
+/* Explore: the question leads, the island's name sits small above it. */
+.card[data-lens="explore"] h1 { margin: 2px 0 6px; font-size: 14px; font-weight: 600; letter-spacing: 0.03em; line-height: 1.3; }
+.card[data-lens="explore"] .hook {
+  margin: 0 0 4px; font-family: var(--font-head); font-weight: 600; font-size: 24px; line-height: 1.18;
+}
+.card[data-lens="explore"] #tabs-mark { height: 12px; }
+
+.tabs {
+  position: sticky; top: -12px; z-index: 1; display: flex; gap: 4px;   /* -12px: the scroller's top padding */
+  margin: 0 calc(-1 * var(--card-pad)); padding: 6px var(--card-pad);
+  background: var(--panel-solid);
+  border-top: 1px solid var(--panel-line); border-bottom: 1px solid var(--panel-line);
+}
+.tab {
+  flex: 1 1 auto; border: 0; background: transparent; border-radius: 8px; padding: 6px 8px;
+  font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap;
+  transition: background-color 0.2s, color 0.2s;
+}
+.tab:hover { color: var(--text); background: var(--btn); }
+.tab[aria-selected="true"] { color: var(--level); background: var(--level-tint); }
+#tabs-mark { height: 12px; }
+.pane { padding-top: 12px; }
+.tabs[hidden] ~ .pane { padding-top: 0; }
+
+.text { margin: 0 0 12px; }
+.mini { margin: 14px 0 0; }
+.mini h2, .pin-label {
+  margin: 0 0 4px; font-family: var(--font-head); font-size: 12px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.mini p { margin: 0; }
+.ctl { margin: 0 0 10px; }
+.ctl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; }
+.ctl-head label, .ctl-select label { color: var(--muted); }
+.ctl-head output { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.ctl input[type="range"] { display: block; width: 100%; margin: 4px 0 0; accent-color: var(--level); }
+.ctl-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.ctl-toggle input { width: 18px; height: 18px; margin: 0; accent-color: var(--level); }
+.ctl-select { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+.ctl-select select {
+  min-width: 0; max-width: 62%; padding: 5px 8px; border-radius: 8px; font-size: 13px;
+  border: 1px solid var(--panel-line); background: var(--panel-solid); cursor: pointer;
+}
+.ctl-btn { width: 100%; padding: 6px 14px; font-size: 13px; border-color: var(--level); color: var(--level); }
+.card[data-lens="explore"] .ctl-head, .card[data-lens="explore"] .ctl-select { font-size: 14px; }
+.card[data-lens="explore"] .ctl-head label, .card[data-lens="explore"] .ctl-select label { color: var(--text); }
+/* Explore, before the first touch: a slow glow around the first control. */
+@keyframes ctl-pulse {
+  0%, 100% { box-shadow: 0 0 0 5px transparent; background-color: transparent; }
+  50% { box-shadow: 0 0 0 5px var(--level-tint); background-color: var(--level-tint); }
+}
+.ctl.pulse { border-radius: 6px; animation: ctl-pulse 2.2s ease-in-out infinite; }
+.readout {
+  display: grid; grid-template-columns: fit-content(58%) minmax(0, 1fr); gap: 4px 16px;   /* a long value wraps before it squeezes its label */
+  margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--panel-line); font-size: 13px;
+}
+.readout:empty { display: none; }
+.readout dt { color: var(--muted); }
+.readout dd { margin: 0; text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.deeper { margin-top: 14px; }
+.card-nav {
+  flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 6px 8px;
+  padding: 10px var(--card-pad) 12px; border-top: 1px solid var(--panel-line);
+}
+.card-nav .btn { flex: 1 1 0; padding-left: 8px; padding-right: 8px; }
+.card-nav .btn.teaser {
+  flex: 1 0 100%; display: block; text-align: left; white-space: normal; border-radius: 12px; padding: 8px 14px;
+}
+.next-main { display: block; font-weight: 600; color: var(--level); }
+.next-hook { display: block; margin-top: 1px; font-size: 13px; font-weight: 400; line-height: 1.3; color: var(--muted); }
+
+/* ---- Explore: the quest under the hook */
+.quest {
+  margin: 10px 0 0; padding: 8px 12px 10px; border-radius: 12px;
+  border: 1px dashed var(--level); background: var(--level-tint);
+}
+.quest-label {
+  display: block; margin: 0 0 2px; font-family: var(--font-head); font-size: 12px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--level);
+}
+.quest p { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.35; }
+.quest.won { border-style: solid; border-color: var(--stamp); background: rgba(255, 209, 102, 0.12); }
+.quest.won .quest-label { color: var(--stamp); }
+@keyframes quest-pop {
+  0% { transform: scale(0.97); box-shadow: 0 0 0 0 rgba(255, 209, 102, 0.5); }
+  45% { transform: scale(1.015); box-shadow: 0 0 0 8px rgba(255, 209, 102, 0.16); }
+  100% { transform: none; box-shadow: 0 0 0 0 transparent; }
+}
+.quest.pop { animation: quest-pop 0.9s ease-out; }
+
+/* ---- Expert: typed values, the seed row, copy and paste */
+.num {
+  width: 76px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--panel-line); background: var(--panel-solid);
+  font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); text-align: right;
+}
+.num.wide { flex: 1 1 auto; width: auto; min-width: 0; text-align: left; }
+.ctl-typed { display: inline-flex; align-items: baseline; gap: 5px; font-family: var(--font-mono); }
+.ctl.outside .num { border-color: var(--stamp); color: var(--stamp); }
+.ctl-note { margin: 3px 0 0; font-size: 12px; color: var(--stamp); }
+.xrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; font-size: 13px; }
+.xrow > label:first-child { color: var(--muted); }
+.xrow .ctl-toggle { font-size: 13px; }
+.xrow .ctl-toggle input { width: 16px; height: 16px; }
+.xfixed { margin-left: auto; }
+.xcopy { margin: 12px 0 0; }
+.xcopy .xrow { margin-bottom: 6px; }
+.xnote { margin: 0; font-size: 12px; color: var(--muted); }
+.xnote:empty { display: none; }
+.xnote.bad { color: var(--stamp); }
+.xbox {
+  display: block; width: 100%; margin: 6px 0 0; padding: 6px 8px; border-radius: 8px; resize: vertical;
+  border: 1px solid var(--panel-line); background: var(--panel-solid); color: var(--text);
+  font-family: var(--font-mono); font-size: 12px; white-space: pre; overflow: auto;
+}
+.hood-p { margin: 0 0 8px; }
+.lchip-k { font-size: 11px; font-weight: 400; color: var(--muted); }
+.connect-eq { margin: 6px 0 0; }
+
+/* ---- a chosen experiment, pinned above the controls */
+.pin {
+  position: relative; margin: 0 0 12px; padding: 9px 36px 10px 11px;
+  border: 1px solid var(--level); border-radius: 10px; background: var(--level-tint); font-size: 14px;
+}
+.pin:focus { outline: none; }
+.pin-label { display: block; color: var(--level); }
+.pin p { margin: 0; }
+.pin .btn { margin-top: 8px; }
+.pin-result { margin-top: 8px !important; padding-top: 8px; border-top: 1px solid var(--panel-line); }
+.pin-result:focus { outline: none; }
+.x-btn {
+  position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer;
+}
+.x-btn:hover { background: var(--btn-hover); color: var(--text); }
+
+/* ---- theory and try-it */
+.deep-sec h2 {
+  margin: 18px 0 8px; font-family: var(--font-head); font-size: 12px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.deep-sec:first-child h2 { margin-top: 2px; }
+.eq { margin: 0 0 12px; }
+.eq-tex {
+  padding: 10px 12px; border-radius: 10px; background: var(--well); border: 1px solid var(--panel-line);
+  overflow-x: auto; overflow-y: hidden;
+  font-family: var(--font-mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.eq-note { margin: 5px 2px 0; font-size: 13px; color: var(--muted); }
+.steps, .facts { margin: 0; padding-left: 22px; }
+.steps li, .facts li { margin: 0 0 8px; padding-left: 2px; }
+.steps li::marker { color: var(--level); font-family: var(--font-mono); font-size: 12px; }
+.facts li::marker { color: var(--level); }
+.refs { margin: 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.refs li { margin: 0 0 4px; }
+mjx-container { color: inherit; max-width: 100%; }
+mjx-container:not([display="true"]) > svg { max-width: 100%; height: auto; }
+.eq-tex mjx-container { margin: 0 !important; white-space: nowrap; }
+.try-intro { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.try-list { margin: 0; padding: 0; list-style: none; }
+.try-item {
+  margin: 0 0 8px; padding: 10px 11px;
+  border: 1px solid var(--panel-line); border-radius: 10px; background: var(--well);
+}
+.try-item p { margin: 0 0 8px; }
+.try-exp { font-size: 14px; color: var(--muted); }
+.try-exp b, .pin-result b { font-weight: 600; color: var(--text); }
+.try-foot { display: flex; align-items: center; gap: 10px; }
+.try-done { font-size: 12px; font-weight: 500; color: var(--focus); }
+.theory-level { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+
+/* ---- threads: link chips on the card, legend in the overview */
+.links { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 14px 0 0; }   /* minmax(0, …): a wide equation scrolls in its own box */
+.links .connect li:last-child { margin-bottom: 0; }
+.links-label.wide { flex: none; display: block; padding: 0; margin: 4px 0 6px; }
+.links-row { display: flex; align-items: flex-start; gap: 8px; }
+.links-label { flex: 0 0 62px; padding-top: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.links-chips { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.lchip, .tchip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%;
+  border: 1px solid var(--panel-line); background: var(--btn); border-radius: 999px;
+  padding: 3px 10px 3px 8px; font-size: 12px; line-height: 1.5; font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.lchip:hover, .tchip:hover { background: var(--btn-hover); }
+.chip-dot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--muted)); }
+.lchip-n { font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.lchip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.connect { margin: 0; padding: 0; list-style: none; }
+.connect li { margin: 0 0 10px; }
+.connect-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.connect-dir, .connect-theme { font-size: 12px; color: var(--muted); }
+.connect-why { display: block; margin: 4px 2px 0; font-size: 14px; }
+.legend {
+  position: fixed; z-index: 3;
+  left: var(--pad-l); bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r)));
+  display: none; flex-wrap: wrap; align-items: center; gap: 6px;
+  background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  padding: 10px 12px 12px;
+}
+body.is-overview .legend { display: flex; }
+body.is-overview[data-lens="explore"] .legend { display: none; }
+.legend-name {
+  flex: 0 0 100%; font-family: var(--font-head); font-size: 12px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.tchip { padding: 4px 11px 4px 9px; }
+.tchip[aria-pressed="true"] { background: var(--btn-hover); border-color: var(--c, var(--text)); }
+
+/* ---- graph panel */
+.graph {
+  position: fixed; z-index: 2;
+  right: var(--pad-r); bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  width: min(360px, calc(100% - 32px));
+  background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  padding: 8px 10px 10px;
+}
+body.is-overview .graph { display: none; }
+.graph-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.graph-head h2 { margin: 0 0 0 2px; min-width: 0; font-family: var(--font-head); font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph canvas { display: block; width: 100%; height: 196px; margin-top: 6px; }
+/* Closed, the graph is one small button. */
+.graph.min { width: auto; max-width: min(360px, calc(100% - 32px)); padding: 6px; border-radius: 999px; }
+.graph.min canvas, .graph.min h2 { display: none; }
+.graph.inline.min { display: inline-block; width: auto; padding: 0; border: 0; background: transparent; }
+.graph.inline {
+  position: static; width: 100%; max-width: none; margin: 2px 0 12px; padding: 8px 8px 8px;
+  background: var(--well); border-radius: 12px;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.graph.inline canvas { height: 170px; }
+
+/* ---- map drawer */
+.scrim { position: fixed; inset: 0; z-index: 5; background: var(--scrim); }
+.map {
+  position: fixed; z-index: 6; top: 0; right: 0; bottom: 0; width: min(400px, 100%);
+  display: flex; flex-direction: column;
+  background: var(--panel-solid); border-left: 1px solid var(--panel-line);
+  padding-top: env(safe-area-inset-top, 0px);
+  transform: translateX(100%); visibility: hidden;
+  transition: transform 0.25s ease, visibility 0s linear 0.25s;
+}
+.map.open { transform: none; visibility: visible; transition: transform 0.25s ease; }
+.map-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px var(--pad-r) 10px 18px; }
+.map-head h2 { margin: 0; font-family: var(--font-head); font-size: 18px; font-weight: 700; }
+.map-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 max(10px, env(safe-area-inset-right, 0px)) 16px 10px; }
+.map-foot {
+  flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 10px var(--pad-r) max(12px, env(safe-area-inset-bottom, 0px)) 18px;
+  border-top: 1px solid var(--panel-line); font-size: 13px;
+}
+.map-foot-name { color: var(--muted); }
+.map-foot-note { flex: 1 1 auto; text-align: right; font-size: 12px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--panel-line); border-radius: 999px; overflow: hidden; }
+.seg-btn { border: 0; background: transparent; padding: 5px 13px; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; transition: background-color 0.2s, color 0.2s; }
+.seg-btn:hover { color: var(--text); background: var(--btn); }
+.seg-btn[aria-pressed="true"], .seg-btn[aria-checked="true"] { color: var(--level-ink); background: var(--level); }
+.seg-btn:focus-visible { outline-offset: -2px; }
+.map-part-name {
+  display: flex; align-items: baseline; gap: 8px; margin: 14px 8px 6px; padding-bottom: 6px;
+  border-bottom: 1px solid var(--panel-line);
+  font-family: var(--font-head); font-size: 14px; font-weight: 600;
+}
+.map-part-id, .map-part-range { font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--muted); }
+.map-seen { flex: 0 0 auto; font-size: 12px; font-weight: 500; color: var(--focus); white-space: nowrap; }
+.map-seen.stamp, .map-stamps { color: var(--stamp); }
+.map-stamps { flex: 1 1 auto; font-size: 13px; font-weight: 500; }
+.welcome-stamps { margin: 0 !important; font-size: 13px; color: var(--stamp); }
+#btn-menu, #btn-tour { display: none; }
+.map-part-title { flex: 1 1 auto; }
+.map-row {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; margin: 0;
+  border: 1px solid transparent; border-radius: 10px; background: transparent; text-align: left; cursor: pointer;
+  transition: background-color 0.2s;
+}
+.map-row:hover { background: var(--btn); }
+.map-row[aria-current="step"] { background: var(--btn); border-color: var(--row); }
+.map-n {
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums;
+  color: var(--level-ink); background: var(--row);
+}
+.map-main { flex: 1 1 auto; min-width: 0; display: block; }
+.map-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.map-title { font-weight: 600; font-size: 14px; line-height: 26px; }
+.map-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.map-tag { display: block; min-width: 0; font-size: 13px; color: var(--muted); }
+.map-chip { flex: 0 0 auto; color: var(--row); background: transparent; border: 1px solid var(--panel-line); font-weight: 500; }
+.map-row.coming .map-n { background: transparent; color: var(--muted); border: 1px dashed var(--panel-line); }
+.map-row.coming .map-title { color: var(--muted); font-weight: 500; }
+.map-row.coming .map-chip { color: var(--muted); }
+
+/* ---- welcome and About: one panel over the live world */
+.welcome-scrim {
+  position: fixed; inset: 0; z-index: 8; display: flex; overflow-y: auto;
+  padding: max(16px, env(safe-area-inset-top, 0px)) var(--pad-r) max(16px, env(safe-area-inset-bottom, 0px)) var(--pad-l);
+  background: rgba(5, 8, 20, 0.38);
+}
+.welcome {
+  position: relative; margin: auto; width: min(540px, 100%);
+  background: rgba(14, 20, 48, 0.9); border: 1px solid var(--panel-line); border-radius: 18px;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  padding: 22px 22px 16px;
+}
+.welcome h2 { margin: 0 34px 8px 0; font-family: var(--font-head); font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--level); }
+.welcome p { margin: 0 0 6px; }
+.welcome-ask { color: var(--muted); font-size: 14px; }
+.welcome .x-btn { top: 12px; right: 12px; }
+.lens-choices { display: grid; gap: 8px; margin: 14px 0 16px; }
+.lens-choice {
+  display: block; width: 100%; text-align: left; padding: 11px 14px; border-radius: 12px;
+  border: 1px solid var(--panel-line); background: var(--btn); cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.lens-choice:hover { background: var(--btn-hover); }
+.lens-choice[aria-pressed="true"] { border-color: var(--level); background: var(--level-tint); }
+.lens-choice b { display: block; font-family: var(--font-head); font-size: 18px; font-weight: 600; }
+.lens-choice[aria-pressed="true"] b { color: var(--level); }
+.lens-choice span { display: block; font-size: 14px; color: var(--muted); }
+.welcome-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.welcome-foot .btn.primary { white-space: normal; text-align: left; }
+.keys { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--panel-line); font-size: 13px; }
+.keys summary { width: max-content; padding: 2px 4px; margin-left: -4px; border-radius: 6px; font-weight: 500; color: var(--muted); cursor: pointer; }
+.keys summary:hover { color: var(--text); }
+.keys dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 10px 0 4px; }
+.keys dt { white-space: nowrap; }
+.keys dd { margin: 0; color: var(--muted); }
+kbd {
+  display: inline-block; min-width: 20px; padding: 0 5px; border: 1px solid var(--panel-line); border-radius: 5px;
+  background: var(--well); font-family: var(--font-mono); font-size: 12px; line-height: 1.5; text-align: center;
+}
+
+/* Fingers need bigger targets than a mouse pointer. */
+@media (pointer: coarse) {
+  .ctl input[type="range"] { height: 30px; margin: 2px 0 0; }
+  .dot, .dot.dot { width: 36px; height: 36px; font-size: 12px; }
+  .ctl-toggle { min-height: 30px; }
+  .ctl-select select, .ctl-btn { min-height: 34px; }
+  .num { padding: 6px 8px; font-size: 16px; }   /* 16 px: a phone does not zoom in on focus */
+  .pchip { height: 36px; padding: 0 9px; font-size: 12px; }
+  .trail-switch { padding: 4px 12px; }
+}
+@media (max-width: 900px) {
+  /* The strip gets a row of its own under the buttons. */
+  .bar { flex-wrap: wrap; gap: 6px 8px; padding-bottom: 12px; }
+  .brand { flex: 1 1 auto; }
+  .trail { order: 4; flex: 1 0 100%; padding-left: 0; }
+  .trail-part:first-child { margin-left: 0; padding-left: 2px; }
+  .trail-name { left: 3px; }
+}
+@media (max-width: 900px) and (min-width: 641px) {
+  /* Not enough width for the card and the graph side by side: the graph moves up under the bar. */
+  .card, .card.wide { width: min(360px, calc(50% - 16px)); max-height: calc(100% - 142px); }
+  .graph { bottom: auto; top: calc(124px + env(safe-area-inset-top, 0px)); width: min(320px, calc(50% - 24px)); }
+  .graph canvas { height: 170px; }
+}
+@media (max-width: 640px) {
+  :root { --card-pad: var(--pad-l); }
+  .brand { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+  .btn { padding: 6px 12px; font-size: 13px; }
+  /* Two rows: the name, the lens switch and one Menu button; then the strip. About, Map and Overview open from Menu. */
+  .lens { order: 2; }
+  .lens .seg-btn { padding: 6px 9px; font-size: 12px; }
+  #btn-menu { display: inline-block; order: 3; flex: 0 0 auto; padding: 6px 11px; }
+  .bar-btns {
+    display: none; position: absolute; z-index: 4; right: var(--pad-r); top: calc(46px + env(safe-area-inset-top, 0px));
+    flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; border-radius: 14px;
+    background: var(--panel-solid); border: 1px solid var(--panel-line);
+  }
+  .bar.menu-open .bar-btns { display: flex; }
+  .bar-btns .btn { padding: 9px 22px; font-size: 14px; }
+  #btn-tour { display: inline-block; }
+  #btn-voyage { position: static; }
+  .dot { width: 30px; height: 30px; font-size: 12px; }
+  .hint { font-size: 12px; }
+  .card, .card.wide {
+    left: 0; right: 0; bottom: 0; width: 100%; max-height: 54%;
+    border-radius: 16px 16px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
+    transition: none;
+  }
+  .card-scroll { padding: 10px var(--pad-r) 12px var(--pad-l); }
+  .card-nav { padding: 8px var(--pad-r) max(10px, env(safe-area-inset-bottom, 0px)) var(--pad-l); }
+  .card-head { margin-bottom: 6px; }
+  .card h1 { font-size: 22px; margin-top: 5px; }
+  .card[data-lens="explore"] .hook { font-size: 21px; }
+  .tagline { font-size: 13px; }
+  .law { margin-top: 8px; font-size: 13px; }
+  #tabs-mark { height: 10px; }
+  .tabs { top: -10px; margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); padding: 5px var(--pad-r) 5px var(--pad-l); }
+  .tab { padding: 8px; }
+  .map { width: 100%; border-left: 0; }
+  .welcome { padding: 18px 16px 14px; }
+  .welcome h2 { font-size: 22px; }
+}
+@keyframes arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.card.arrive, .graph.arrive { animation: arrive 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.graph.inline.arrive { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<canvas id="scene" role="img" aria-label="3D view of the Science Trail islands"></canvas>
+<div class="sr-only" id="live" aria-live="polite" aria-atomic="true"></div>
+
+<div class="welcome-scrim" id="welcome" hidden>
+  <section class="welcome" id="welcome-panel" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-lead">
+    <button class="x-btn" id="welcome-close" type="button" aria-label="Close">×</button>
+    <h2 id="welcome-title">Science Trail</h2>
+    <p id="welcome-lead">Fifty live experiments, one voyage, from a rolling cart to the origin of life. You stay where you are: each scene takes itself apart and the next one assembles around you.</p>
+    <p class="welcome-ask" id="welcome-ask">Pick how you want to read them. You can switch at any time in the top bar.</p>
+    <div class="lens-choices" role="group" aria-labelledby="welcome-ask">
+      <button class="lens-choice" type="button" data-choice="explore" aria-pressed="true"><b>Explore</b><span>Just play. One question per island.</span></button>
+      <button class="lens-choice" type="button" data-choice="study" aria-pressed="false"><b>Study</b><span>Text, graphs, theory and experiments.</span></button>
+      <button class="lens-choice" type="button" data-choice="expert" aria-pressed="false"><b>Expert</b><span>Everything open, results shown.</span></button>
+    </div>
+    <div class="welcome-foot">
+      <button class="btn primary" id="welcome-go" type="button">Start at island 1</button>
+      <p class="welcome-stamps" id="welcome-stamps" hidden></p>
+    </div>
+    <details class="keys" id="welcome-keys">
+      <summary>Keys</summary>
+      <dl>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next island (or tour stop)</dd>
+        <dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>First or last island</dd>
+        <dt><kbd>PgUp</kbd> <kbd>PgDn</kbd></dt><dd>Previous or next part</dd>
+        <dt><kbd>R</kbd> <kbd>P</kbd></dt><dd>Restart the experiment, pause or resume it</dd>
+        <dt><kbd>.</kbd></dt><dd>One step while paused (Expert)</dd>
+        <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Play, Theory, Try it, Under the hood (Study and Expert)</dd>
+        <dt><kbd>G</kbd></dt><dd>Open or close the graph</dd>
+        <dt><kbd>M</kbd> <kbd>O</kbd></dt><dd>Map, overview of the whole trail</dd>
+        <dt><kbd>?</kbd> <kbd>Esc</kbd></dt><dd>Open this panel, close a panel</dd>
+      </dl>
+    </details>
+  </section>
+</div>
+
+<a class="skip" id="skip" href="#card">Skip to the island card</a>
+
+<header class="bar" id="bar">
+  <p class="brand">Science Trail</p>
+  <nav class="trail" id="dots" aria-label="Islands"></nav>
+  <div class="seg lens" id="lens" role="radiogroup" aria-label="Lens: how much each island shows">
+    <button class="seg-btn" type="button" role="radio" aria-checked="true" data-lens="explore">Explore</button>
+    <button class="seg-btn" type="button" role="radio" aria-checked="false" data-lens="study" tabindex="-1">Study</button>
+    <button class="seg-btn" type="button" role="radio" aria-checked="false" data-lens="expert" tabindex="-1">Expert</button>
+  </div>
+  <button class="btn" id="btn-menu" type="button" aria-expanded="false" aria-controls="bar-btns">Menu</button>
+  <div class="bar-btns" id="bar-btns">
+    <button class="btn" id="btn-about" type="button" aria-haspopup="dialog">About</button>
+    <button class="btn" id="btn-map" type="button" aria-expanded="false" aria-controls="map">Map</button>
+    <button class="btn" id="btn-overview" type="button" aria-pressed="false">Overview</button>
+    <button class="btn" id="btn-voyage" type="button" aria-pressed="false" title="Stay where you are: the islands come to you">Voyage</button>
+    <button class="btn" id="btn-tour" type="button" hidden>See all 50</button>
+  </div>
+</header>
+
+<p class="hint" id="hint"></p>
+<div class="voyage-line" id="voyage-line" aria-hidden="true"></div>
+<p class="voyage-part" id="voyage-part" aria-hidden="true"></p>
+
+<section class="card" id="card" aria-labelledby="card-title" tabindex="-1">
+  <div class="card-scroll" id="card-scroll">
+    <div class="card-head">
+      <p class="step" id="card-step"></p>
+      <button class="btn small" id="btn-hide" type="button" aria-label="Hide the card" aria-expanded="true" aria-controls="card-body">Hide</button>
+    </div>
+    <h1 id="card-title">Science Trail</h1>
+    <p class="hook" id="card-hook" hidden></p>
+    <p class="tagline" id="card-tagline" hidden></p>
+    <div id="card-body">
+      <div class="quest" id="card-quest" role="group" aria-labelledby="quest-label" hidden>
+        <span class="quest-label" id="quest-label">Quest</span>
+        <p id="quest-text"></p>
+      </div>
+      <p class="law" id="card-law" hidden></p>
+      <div id="tabs-mark"></div>
+      <div class="tabs" id="card-tabs" role="tablist" aria-label="Island sections" hidden>
+        <button class="tab" id="tab-play" type="button" role="tab" aria-selected="true" aria-controls="panel-play">Play</button>
+        <button class="tab" id="tab-theory" type="button" role="tab" aria-selected="false" aria-controls="panel-theory" tabindex="-1">Theory</button>
+        <button class="tab" id="tab-try" type="button" role="tab" aria-selected="false" aria-controls="panel-try" tabindex="-1">Try it</button>
+        <button class="tab" id="tab-hood" type="button" role="tab" aria-selected="false" aria-controls="panel-hood" tabindex="-1" hidden>Under the hood</button>
+      </div>
+      <div class="pane" id="panel-play" role="tabpanel" aria-labelledby="tab-play">
+        <p class="text" id="card-text"></p>
+        <div class="pin" id="card-pin" tabindex="-1" hidden></div>
+        <div id="card-controls"></div>
+        <div class="xrow" id="card-seed" role="group" aria-label="Random seed and time step" hidden>
+          <label for="seed-field">Seed</label>
+          <input class="num" id="seed-field" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
+          <button class="btn small" id="btn-seed" type="button">New seed</button>
+          <label class="ctl-toggle xfixed"><input type="checkbox" id="fixed-step"><span>Fixed step</span></label>
+        </div>
+        <section class="mini" id="card-saw" aria-live="polite" hidden>
+          <h2>What you saw</h2>
+          <p id="card-saw-text"></p>
+        </section>
+        <div id="graph-slot"></div>
+        <dl class="readout" id="card-readout"></dl>
+        <div class="xcopy" id="card-copy" hidden>
+          <div class="xrow">
+            <button class="btn small" id="btn-copy-data" type="button">Copy data</button>
+            <button class="btn small" id="btn-copy-set" type="button">Copy settings</button>
+            <button class="btn small" id="btn-paste-set" type="button" aria-expanded="false" aria-controls="paste-box">Paste settings</button>
+          </div>
+          <div class="xrow" id="paste-box" hidden>
+            <label class="sr-only" for="paste-field">A settings line to apply</label>
+            <input class="num wide" id="paste-field" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a settings line here">
+            <button class="btn small" id="btn-paste-apply" type="button">Apply</button>
+          </div>
+          <p class="xnote" id="copy-note" role="status"></p>
+          <textarea class="xbox" id="copy-box" rows="4" readonly aria-label="The text to copy" hidden></textarea>
+        </div>
+        <section class="mini" id="card-fact" hidden>
+          <h2>Out in the world</h2>
+          <p id="card-fact-text"></p>
+        </section>
+        <div class="links" id="card-links" hidden></div>
+        <button class="btn deeper" id="btn-deeper" type="button" hidden>Go deeper</button>
+      </div>
+      <div class="pane deep" id="panel-theory" role="tabpanel" aria-labelledby="tab-theory" hidden></div>
+      <div class="pane deep" id="panel-try" role="tabpanel" aria-labelledby="tab-try" hidden></div>
+      <div class="pane deep" id="panel-hood" role="tabpanel" aria-labelledby="tab-hood" hidden></div>
+    </div>
+  </div>
+  <div class="card-nav" id="card-nav">
+    <button class="btn" id="btn-back" type="button">Back</button>
+    <button class="btn" id="btn-restart" type="button">Restart</button>
+    <button class="btn" id="btn-pause" type="button">Pause</button>
+    <button class="btn" id="btn-step" type="button" title="One step of 1/60 s" hidden>Step</button>
+    <button class="btn" id="btn-next" type="button">Next</button>
+  </div>
+</section>
+
+<nav class="legend" id="legend" aria-label="Thread themes" hidden></nav>
+
+<section class="graph" id="graph" aria-labelledby="graph-title" hidden>
+  <div class="graph-head">
+    <h2 id="graph-title">Graph</h2>
+    <button class="btn small" id="btn-graph" type="button" aria-expanded="true" aria-controls="graph-canvas">Hide</button>
+  </div>
+  <canvas id="graph-canvas" aria-label="Live graph for this station"></canvas>
+</section>
+
+<div class="scrim" id="map-scrim" hidden></div>
+<aside class="map" id="map" aria-label="Trail map">
+  <div class="map-head">
+    <h2>Trail map</h2>
+    <span class="map-stamps" id="map-stamps" hidden></span>
+    <button class="btn small" id="btn-map-close" type="button">Close</button>
+  </div>
+  <div class="map-list" id="map-list"></div>
+  <div class="map-foot" role="group" aria-labelledby="gfx-name">
+    <span class="map-foot-name" id="gfx-name">Graphics</span>
+    <span class="seg">
+      <button class="seg-btn" type="button" data-gfx="auto" aria-pressed="true">Auto</button>
+      <button class="seg-btn" type="button" data-gfx="high" aria-pressed="false">High</button>
+      <button class="seg-btn" type="button" data-gfx="low" aria-pressed="false">Low</button>
+    </span>
+    <span class="map-foot-note" id="gfx-note" aria-live="polite"></span>
+  </div>
+</aside>
+
+<script>window.MathJax = { tex: { inlineMath: [['\\(','\\)']] }, svg: { fontCache: 'global' }, startup: { typeset: false } };</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js" async></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/scenery.js"></script>
+<script src="js/threads.js"></script>
+<script src="js/voyage.js"></script>
+<script src="js/stations-1.js"></script>
+<script src="js/stations-2.js"></script>
+<script src="js/stations-3.js"></script>
+<script src="js/stations-4.js"></script>
+<script src="js/stations-5.js"></script>
+<script src="js/stations-6.js"></script>
+<script src="js/stations-7.js"></script>
+<script src="js/stations-8.js"></script>
+<script src="js/stations-9.js"></script>
+<script src="js/stations-10.js"></script>
+<script src="js/stations-11.js"></script>
+<script src="js/stations-12.js"></script>
+<script src="js/stations-13.js"></script>
+<script src="js/stations-14.js"></script>
+<script src="js/stations-15.js"></script>
+<script>PW.start()</script>
+</body>
+</html>
