@@ -75,6 +75,66 @@
     return Number(s) === 0 ? (0).toFixed(d) : s;
   };
 
+  // ------------------------------------------------------------------ languages
+  //
+  // The page is written in English. Another language is a dictionary, English string to translation, registered
+  // by js/i18n-<lang>.js with PW.i18n.add. Nothing in a station changes: text is translated where it reaches the
+  // screen. tr() looks a string up whole; failing that with its numbers replaced by #, so that
+  // "Mode 3 of 12, 0.07 Hz" finds "Mode # of #, # Hz" and gets its own numbers back (in order, or by #1, #2 ...
+  // where the translation moves them). A string with no entry stays in English.
+  var LANGS = { en: 'English', fr: 'Français', es: 'Español' };
+  var i18n = PW.i18n = { lang: 'en', names: LANGS, dicts: {}, dict: null, harvest: null, where: 0 };
+  var trSeen = {}, trCount = 0;
+  var NUM_RE = /[+\-−]?\d+(?:[.,]\d+)*(?:[eE][+\-−]?\d+)?/g;
+
+  function trLookup(s, d) {
+    if (!/[A-Za-zÀ-ɏ]{2}/.test(s)) return s;       // no word in it: a number, a unit sign, a formula
+    if (/^\s*\\[\[(]/.test(s) && /\\[\])]\s*$/.test(s) && s.indexOf('\\(', 3) < 0) return s;      // one piece of raw maths
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(s), body = m[2], v;
+    if (d && (v = d[body]) !== undefined) return m[1] + v + m[3];
+    var nums = [], key = body.replace(NUM_RE, function (x) { nums.push(x); return '#'; });
+    if (nums.length && d && (v = d[key]) !== undefined) {
+      var i = 0;
+      return m[1] + v.replace(/#(\d)?/g, function (all, k) { var n = k ? nums[k - 1] : nums[i++]; return n === undefined ? all : n; }) + m[3];
+    }
+    var h = i18n.harvest;
+    // A sentence the engine built round other text (see trf): its frame is translated, then each part.
+    var rc = recipes[body];
+    if (rc) {
+      if (h && h[rc[0]] === undefined) h[rc[0]] = i18n.where;
+      v = d && d[rc[0]] !== undefined ? d[rc[0]] : rc[0];
+      return m[1] + v.replace(/\{(\d)\}/g, function (all, k) { var a = rc[1][k]; return a === undefined ? '' : typeof a === 'string' ? tr(a) : String(a); }) + m[3];
+    }
+    // Collecting strings for the translators: a string not known whole is kept as its template.
+    if (h && h[body] === undefined && h[key] === undefined) h[nums.length ? key : body] = i18n.where;
+    return s;
+  }
+
+  // Builds an English sentence from a frame and its parts, 'Next: {0}' and a title, and remembers how: tr() then
+  // translates the frame and each part on its own, so the dictionary needs no entry per island.
+  var recipes = {}, recipeCount = 0;
+  function trf(tpl) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    var out = tpl.replace(/\{(\d)\}/g, function (all, k) { return args[k] === undefined ? '' : String(args[k]); });
+    if (recipes[out.trim()] === undefined) {
+      if (recipeCount++ > 8000) { recipes = {}; recipeCount = 0; }
+      recipes[out.trim()] = [tpl, args];
+    }
+    return out;
+  }
+  PW.trf = trf;
+
+  function tr(s) {
+    if (typeof s !== 'string' || (!i18n.dict && !i18n.harvest)) return s;
+    var hit = trSeen[s];
+    if (hit !== undefined) return hit;
+    if (trCount++ > 8000) { trSeen = {}; trCount = 0; }       // strings with running numbers would fill it for ever
+    return (trSeen[s] = trLookup(s, i18n.dict));
+  }
+
+  PW.tr = tr;
+  i18n.add = function (lang, dict) { if (LANGS[lang] && dict) i18n.dicts[lang] = dict; };
+
   PW.mat = function (hex, opts) {
     opts = opts || {};
     var o = {
@@ -140,9 +200,9 @@
       str = String(str);
       if (str === current) return;
       current = str;
-      draw(str);
+      draw(tr(str));
     };
-    sprite._redraw = function () { if (current !== null) draw(current); };
+    sprite._redraw = function () { if (current !== null) draw(tr(current)); };
     sprite.setText(text === undefined ? '' : text);
     labels.push(sprite);
     return sprite;
@@ -683,7 +743,7 @@
     );
     merge.add(new THREE.TorusGeometry(3.2, 0.13, 8, 56), m, glow);
     if (scenery) return;            // the scenery file puts up its own part markers
-    var sign = PW.label('Part ' + b.part.id + ' · ' + b.part.name, { h: 0.95, color: css(col) });
+    var sign = PW.label(trf('Part {0} · {1}', b.part.id, b.part.name), { h: 0.95, color: css(col) });
     sign.material.depthTest = true;
     sign.position.set(mid.x, mid.y + 6.4, mid.z);
     scene.add(sign);
@@ -763,6 +823,7 @@
       var part = partOf(n);
       var isl = new THREE.Group();
       isl.position.set(p.x, p.y, p.z);
+      isl.userData.island = n;
 
       tops.setMatrixAt(n - 1, m.makeTranslation(p.x, p.y - 0.2, p.z));
       tops.setColorAt(n - 1, c.setHex(part.tone.top));
@@ -1382,6 +1443,7 @@
       names[n] = n + '  ' + (defs[n] ? defs[n].title : '···');
       widest = Math.max(widest, ctx.measureText(names[n]).width);
     }
+    var namesEn = names.slice();
     var ch = Math.ceil(TITLE_PX * LABEL_BOX);
     var TICK = TITLE_PX * 1.5;          // room for the visited tick or the stamp, left of the name
     var cw = clamp(Math.ceil((widest * 1.1 + 28 + TICK) / 64) * 64, 256, 1024);   // 10% spare: the web font may load later
@@ -1404,6 +1466,7 @@
       ctx.shadowColor = 'rgba(5, 8, 20, 0.9)';
       ctx.shadowBlur = 6;
       for (var k = 1; k <= N; k++) {
+        names[k] = defs[k] ? k + '  ' + tr(defs[k].title) : namesEn[k];      // in the language on show; too long a name shrinks
         var cx = ((k - 1) % cols + 0.5) * cw, cy = (Math.floor((k - 1) / cols) + 0.5) * ch + 2;
         ctx.font = font;
         var tw = ctx.measureText(names[k]).width, room = cw - 24 - TICK, shrink = 1;
@@ -2301,7 +2364,7 @@
     });
     var part = partOf(active);
     if (ui.voyagePart && voyage.on && from && partOf(from) !== part) {
-      ui.voyagePart.textContent = 'Part ' + part.id + ' · ' + part.name;
+      ui.voyagePart.textContent = trf('Part {0} · {1}', part.id, part.name);
       ui.voyagePart.style.color = css(PW.levelColor(part.from));
       restartAnim(ui.voyagePart, 'show');
     }
@@ -2333,6 +2396,183 @@
   var LENSES = ['explore', 'study', 'expert'];
   var LENS_STORE = 'science-trail-lens';
   var PROGRESS_STORE = 'science-trail-progress';
+
+  // ---- languages: the page
+  //
+  // Every text node and every spoken attribute that enters the page goes through tr(), by a MutationObserver:
+  // the code that writes the page keeps writing English. The English is remembered per node, so a change of
+  // language starts again from it. Text inside rendered maths, scripts, styles, text areas and anything marked
+  // translate="no" is left alone.
+  var LANG_STORE = 'science-trail-lang';
+  var I18N_ATTRS = ['aria-label', 'title', 'placeholder', 'aria-valuetext', 'alt'];
+  var domEn = new WeakMap(), domObs = null, attrEls = [];
+
+  function domSkip(e) { return !!(e && e.closest && e.closest('mjx-container, script, style, textarea, [translate="no"], [data-math]')); }
+
+  // A box about to be typeset: its fresh English text is translated now, then the box is closed to the observer,
+  // because MathJax cuts each paragraph into pieces round the maths and those pieces match nothing.
+  function langMath(node) {
+    if (!domObs || !node.setAttribute) return;
+    node.removeAttribute('data-math');
+    trTree(node, true);
+    node.setAttribute('data-math', '');
+    domApply(domObs.takeRecords());
+  }
+
+  function trTextNode(node, checked) {
+    var cur = node.nodeValue, rec = domEn.get(node);
+    if (rec && rec.out === cur) return;                // what we wrote ourselves
+    var par = node.parentNode;
+    if (!par || (!checked && domSkip(par))) return;
+    if (par.getElementsByTagName && par.getElementsByTagName('mjx-container').length) return;     // a piece left beside rendered maths
+    var out = tr(cur);
+    domEn.set(node, { en: cur, out: out });
+    if (out !== cur) node.nodeValue = out;
+  }
+
+  function trAttrs(e, only) {
+    for (var i = 0; i < I18N_ATTRS.length; i++) {
+      var a = I18N_ATTRS[i];
+      if (only && only !== a) continue;
+      var cur = e.getAttribute(a);
+      if (cur === null) continue;
+      var st = e._pwLang, rec = st && st[a];
+      if (rec && rec.out === cur) continue;
+      var out = tr(cur);
+      if (!st) { st = e._pwLang = {}; attrEls.push(e); }
+      st[a] = { en: cur, out: out };
+      if (out !== cur) e.setAttribute(a, out);
+    }
+  }
+
+  function trTree(root, force) {
+    if (!root) return;
+    if (root.nodeType === 3) { trTextNode(root, false); return; }
+    if (root.nodeType !== 1 || (!force && domSkip(root))) return;
+    trAttrs(root);
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode: function (n) {
+        if (n.nodeType !== 1) return NodeFilter.FILTER_ACCEPT;
+        return /^(SCRIPT|STYLE|TEXTAREA|MJX-CONTAINER)$/.test(n.nodeName) || n.getAttribute('translate') === 'no' || n.hasAttribute('data-math') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) { if (n.nodeType === 3) trTextNode(n, true); else trAttrs(n); }
+  }
+
+  function domApply(records) {
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.type === 'childList') { for (var k = 0; k < r.addedNodes.length; k++) trTree(r.addedNodes[k]); }
+      else if (r.type === 'characterData') trTextNode(r.target, false);
+      else if (r.type === 'attributes' && !domSkip(r.target)) trAttrs(r.target, r.attributeName);
+    }
+  }
+
+  function domFlush() { if (domObs) domApply(domObs.takeRecords()); }
+
+  function domWatch(on) {
+    if (on && !domObs && typeof MutationObserver === 'function') {
+      domObs = new MutationObserver(domApply);
+      domObs.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: I18N_ATTRS });
+    } else if (!on && domObs) { domObs.disconnect(); domObs = null; }
+  }
+
+  // Puts back the English wherever the page still shows what we wrote, and forgets it.
+  function domRestore() {
+    var walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT, null), n, rec;
+    for (n = walker.nextNode(); n; n = walker.nextNode()) {
+      rec = domEn.get(n);
+      if (rec && rec.out === n.nodeValue && rec.en !== rec.out) n.nodeValue = rec.en;
+    }
+    domEn = new WeakMap();
+    attrEls.forEach(function (e) {
+      var st = e._pwLang;
+      for (var a in st) if (e.getAttribute(a) === st[a].out && st[a].en !== st[a].out) e.setAttribute(a, st[a].en);
+      e._pwLang = null;
+    });
+    attrEls = [];
+  }
+
+  // A graph panel draws its own words: while it draws, the canvas translates what it is asked to write.
+  function trCanvas(ctx, on) {
+    if (!on) { delete ctx.fillText; delete ctx.strokeText; delete ctx.measureText; return; }
+    var proto = Object.getPrototypeOf(ctx);
+    ctx.fillText = function (t, x, y, w) { return w === undefined ? proto.fillText.call(this, tr(String(t)), x, y) : proto.fillText.call(this, tr(String(t)), x, y, w); };
+    ctx.strokeText = function (t, x, y, w) { return w === undefined ? proto.strokeText.call(this, tr(String(t)), x, y) : proto.strokeText.call(this, tr(String(t)), x, y, w); };
+    ctx.measureText = function (t) { return proto.measureText.call(this, tr(String(t))); };
+  }
+
+  // The language a visitor gets: the one they chose, else the browser's if it is one of ours, else English.
+  i18n.pick = function () {
+    var saved = storeGet(LANG_STORE), i;
+    if (LANGS[saved]) return saved;
+    var prefs = [];
+    try { prefs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en']); } catch (e) { prefs = ['en']; }
+    for (i = 0; i < prefs.length; i++) { var two = String(prefs[i]).slice(0, 2).toLowerCase(); if (LANGS[two]) return two; }
+    return 'en';
+  };
+
+  // Fetches a dictionary that is not in the page yet (the one-file build carries them all), then calls back.
+  function loadLang(lang, then) {
+    if (lang === 'en' || i18n.dicts[lang]) { then(true); return; }
+    var sc = document.createElement('script');
+    sc.src = 'js/i18n-' + lang + '.js';
+    sc.onload = function () { then(!!i18n.dicts[lang]); };
+    sc.onerror = function () { then(false); };
+    document.head.appendChild(sc);
+  }
+
+  function showLang() {
+    if (ui.lang) ui.lang.value = i18n.lang;
+    list(ui.langBtns).forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-lang') === i18n.lang ? 'true' : 'false'); });
+  }
+
+  function setLang(lang, keep) {
+    if (!LANGS[lang]) lang = 'en';
+    if (lang !== 'en' && !i18n.dicts[lang]) {
+      loadLang(lang, function (ok) { if (ok) setLang(lang, keep); else { showLang(); say('That language could not be loaded.'); } });
+      return;
+    }
+    if (!keep) storeSet(LANG_STORE, lang);
+    domWatch(false);
+    domRestore();
+    i18n.lang = lang;
+    i18n.dict = lang === 'en' ? null : i18n.dicts[lang];
+    trSeen = {}; trCount = 0;
+    document.documentElement.lang = lang;
+    showLang();
+    var on = !!(i18n.dict || i18n.harvest);
+    domWatch(on);
+    if (started && renderer) {
+      // What is built from the code is built again, so that text MathJax had cut up is whole; then the rest of the page.
+      renderCard();
+      renderStrip();
+      showHint();
+      for (var i = 0; i < labels.length; i++) labels[i]._redraw();
+      if (titles) titles.draw();
+      renderReadout();
+      drawGraph();
+    }
+    if (on) trTree(document.documentElement);
+    try { if (on) document.title = tr('Science Trail'); else document.title = 'Science Trail'; } catch (e) { /* the title stays */ }
+  }
+
+  PW.lang = function (lang) { if (lang !== undefined) setLang(String(lang)); return i18n.lang; };
+  // For the harvest: the page as it stands, and every label already drawn in the scene (a label that never
+  // changes was drawn when its island was built, long before anyone was listening).
+  i18n.watch = function () {
+    domWatch(true);
+    trTree(document.documentElement);
+    labels.forEach(function (sp) {
+      var n = 0;
+      for (var o = sp; o; o = o.parent) if (o.userData && o.userData.island) { n = o.userData.island; break; }
+      i18n.where = n;
+      sp._redraw();
+    });
+    i18n.where = 0;
+    if (titles) titles.draw();
+  };
+
   var HINT_STORE = 'science-trail-hint';
   var lens = 'explore';
   var lensStored = false;     // a lens was found in storage, or has been chosen: not a first visit any more
@@ -2454,6 +2694,7 @@
 
   // Sends one sentence to the polite live region: island changes, lens changes, quest wins, revealed results.
   function say(text) {
+    if (i18n.harvest) tr(text);
     said.push(text);
     if (said.length > 30) said.shift();
     if (!ui.live) return;
@@ -2501,7 +2742,7 @@
         dots[n].classList.toggle('seen', on);
         dots[n].classList.toggle('stamped', st);
         dots[n].title = stationName(n);
-        dots[n].setAttribute('aria-label', stationName(n) + (st ? ', stamped' : (on ? ', visited' : '')));
+        dots[n].setAttribute('aria-label', st ? trf('{0}, stamped', stationName(n)) : on ? trf('{0}, visited', stationName(n)) : stationName(n));
       }
       var row = mapRows[n];
       if (row && row._seen) {
@@ -2513,13 +2754,13 @@
     }
     PW.parts.forEach(function (part, i) {
       var k = countIn(seen, part, i), q = countIn(stamps, part, i), m = partEnd(i) - part.from + 1;
-      if (mapCounts[part.id]) mapCounts[part.id].textContent = k + ' of ' + m + ' visited' + (q ? ' · ' + stampText(q) : '');
+      if (mapCounts[part.id]) mapCounts[part.id].textContent = trf(q ? '{0} of {1} visited · {2}' : '{0} of {1} visited', k, m, q ? stampText(q) : '');
       var chip = chips[part.id];
       if (chip) {
         var to = chipTarget(part, i);
-        chip.title = 'Part ' + part.id + ': ' + part.name + ' · ' + k + ' of ' + m + ' visited' + (q ? ' · ' + stampText(q) : '');
-        chip.setAttribute('aria-label', 'Part ' + part.id + ', ' + part.name + ': ' + k + ' of ' + m + ' visited' +
-          (q ? ', ' + stampText(q) : '') + '. Go to island ' + to);
+        chip.title = trf(q ? 'Part {0}: {1} · {2} of {3} visited · {4}' : 'Part {0}: {1} · {2} of {3} visited', part.id, part.name, k, m, q ? stampText(q) : '');
+        chip.setAttribute('aria-label', trf(q ? 'Part {0}, {1}: {2} of {3} visited, {4}. Go to island {5}' : 'Part {0}, {1}: {2} of {3} visited. Go to island {5}',
+          part.id, part.name, k, m, q ? stampText(q) : '', to));
         chip.classList.toggle('seen', k > 0);
         chip.classList.toggle('full', k === m);
       }
@@ -2580,7 +2821,7 @@
 
   function stationName(n) {
     var def = defs[n];
-    return 'Island ' + n + (def ? ': ' + titleFor(n, lens) : '');
+    return def ? trf('Island {0}: {1}', n, titleFor(n, lens)) : 'Island ' + n;
   }
 
   // Trail strip. The numbered dots, the part chips and the tour switch are made once; renderStrip lays them out.
@@ -2636,7 +2877,7 @@
         PW.parts.forEach(function (q, i) {
           var box = el('div', 'trail-part');
           box.setAttribute('role', 'group');
-          box.setAttribute('aria-label', 'Part ' + q.id + ': ' + q.name);
+          box.setAttribute('aria-label', trf('Part {0}: {1}', q.id, q.name));
           var name = el('span', 'trail-name', q.name);
           name.setAttribute('aria-hidden', 'true');
           box.appendChild(name);
@@ -2649,9 +2890,9 @@
       } else {
         var one = el('div', 'trail-part one');
         one.setAttribute('role', 'group');
-        one.setAttribute('aria-label', mode === 'tour' ? 'Short tour: ' + tour.length + ' islands' : 'Part ' + part.id + ': ' + part.name);
+        one.setAttribute('aria-label', mode === 'tour' ? 'Short tour: ' + tour.length + ' islands' : trf('Part {0}: {1}', part.id, part.name));
         var head = el('div', 'trail-head');
-        var label = el('span', 'trail-name', mode === 'tour' ? 'Short tour' : (lens === 'explore' ? 'All ' + N + ' · ' : '') + part.name);
+        var label = el('span', 'trail-name', mode === 'tour' ? 'Short tour' : lens === 'explore' ? trf('All {0} · {1}', N, part.name) : part.name);
         label.setAttribute('aria-hidden', 'true');
         head.appendChild(label);
         // A phone has no head line: the bar stays low. The tour switch is in the Menu, and the card's first line
@@ -2929,7 +3170,7 @@
           num.inputMode = 'decimal';
           num.autocomplete = 'off';
           num.spellcheck = false;
-          num.setAttribute('aria-label', name + ', typed value' + (c.unit ? ' in ' + c.unit : ''));
+          num.setAttribute('aria-label', c.unit ? trf('{0}, typed value in {1}', name, c.unit) : trf('{0}, typed value', name));
           typed.appendChild(num);
           if (c.unit) typed.appendChild(el('span', '', c.unit));
           head.appendChild(typed);
@@ -2943,7 +3184,7 @@
           input.value = v;
           var same = Math.abs(v - Number(v.toFixed(d))) < 1e-9;
           out.textContent = (same ? v.toFixed(d) : numText(v)) + unit;
-          input.setAttribute('aria-valuetext', out.textContent + (off ? ', outside the tuned range' : ''));
+          input.setAttribute('aria-valuetext', off ? trf('{0}, outside the tuned range', out.textContent) : out.textContent);
           row.classList.toggle('outside', off);
           if (num) num.value = numText(v);
           if (note) note.hidden = !off;
@@ -2985,6 +3226,7 @@
   // Typesets the TeX inside node. If MathJax has not loaded yet, waits for it; if it never loads, the raw TeX stays.
   function typeset(node) {
     if (!node) return;
+    langMath(node);      // the text goes into the language on show before MathJax cuts it up round the maths
     if (!mjReady()) {
       if (mjQueue.indexOf(node) < 0) mjQueue.push(node);
       if (!mjTimer) {
@@ -3009,6 +3251,7 @@
   }
 
   function clearMath(node) {
+    if (node && node.removeAttribute) node.removeAttribute('data-math');
     try { if (window.MathJax && typeof window.MathJax.typesetClear === 'function') window.MathJax.typesetClear([node]); }
     catch (e) { /* nothing to clear */ }
   }
@@ -3062,6 +3305,7 @@
 
   function textList(parent, tag, cls, items) {
     var ul = el(tag, cls);
+    if (cls === 'refs') ul.setAttribute('translate', 'no');     // books and papers keep their own titles and language
     items.forEach(function (t) { ul.appendChild(el('li', '', String(t))); });
     parent.appendChild(ul);
   }
@@ -3075,7 +3319,7 @@
     var def = defs[active], d = def && def.deep;
     if (!d) return;
     // The only place the island's level shows: it is the level of this tab, not of the island.
-    if (def.level) box.appendChild(el('p', 'theory-level', 'Theory level: ' + def.level));
+    if (def.level) box.appendChild(el('p', 'theory-level', trf('Theory level: {0}', def.level)));
     var sec;
     if (list(d.eqs).length) {
       sec = deepSection(box, 'Key equations');
@@ -3205,7 +3449,7 @@
         renderPin();
         // The button is gone: the box takes the focus, and the result is read out through the live region.
         try { box.focus({ preventScroll: true }); } catch (e) { box.focus(); }
-        say('Expected: ' + part.result);
+        say(trf('Expected: {0}', part.result));
       });
       box.appendChild(rv);
     }
@@ -3306,7 +3550,7 @@
     ui.graph.hidden = !has;
     if (ui.graphTitle) ui.graphTitle.textContent = has && def.panel.title ? String(def.panel.title) : 'Graph';
     if (ui.btnGraph) ui.btnGraph.title = has && def.panel.title ? String(def.panel.title) : '';
-    if (ui.graphCanvas) ui.graphCanvas.setAttribute('aria-label', 'Live graph' + (has && def.panel.title ? ': ' + String(def.panel.title) : ''));
+    if (ui.graphCanvas) ui.graphCanvas.setAttribute('aria-label', has && def.panel.title ? trf('Live graph: {0}', String(def.panel.title)) : 'Live graph');
     var cv = ui.graphCanvas;
     if (cv && cv.width) cv.width = cv.width;      // wipe the last station's picture
     syncGraphOpen();
@@ -3331,7 +3575,10 @@
     ctx.strokeStyle = col.text;
     ctx.fillStyle = col.text;
     ctx.font = '500 ' + AXIS_PX + 'px ' + FONT_AXIS;
+    var words = !!(i18n.dict || i18n.harvest);
+    if (words) trCanvas(ctx, true);
     guard(def, 'panel.draw', def.panel.draw, def.panel, [ctx, w, h, params[active]]);
+    if (words) trCanvas(ctx, false);
     ctx.restore();
   }
 
@@ -3474,7 +3721,7 @@
     if (overview && ui.hint && renderer) {
       var k = lens === 'explore' ? 0 : linkCount(n);
       ui.hint.textContent = n
-        ? n + '  ' + (defs[n] ? defs[n].title : 'Island ' + n) + (k ? ' · ' + k + (k === 1 ? ' link' : ' links') : '')
+        ? trf(k ? '{0}  {1} · {2}' : '{0}  {1}', n, defs[n] ? defs[n].title : 'Island ' + n, k === 1 ? '1 link' : k + ' links')
         : hintText();
     }
   }
@@ -3525,7 +3772,8 @@
     b.appendChild(el('span', 'lchip-t', def ? def.title : 'Island ' + other));
     if (t.kind) b.appendChild(el('span', 'lchip-k', t.kind));       // what sort of link: same mathematics, analogy, …
     if (t.why && tip !== false) b.title = t.why;
-    b.setAttribute('aria-label', 'Go to ' + stationName(other) + (t.kind ? ' (' + t.kind + ')' : '') + (t.why && tip !== false ? '. ' + t.why : ''));
+    var whyOn = !!(t.why && tip !== false);
+    b.setAttribute('aria-label', trf(t.kind ? (whyOn ? 'Go to {0} ({1}). {2}' : 'Go to {0} ({1})') : (whyOn ? 'Go to {0}. {2}' : 'Go to {0}'), stationName(other), t.kind || '', t.why || ''));
     b.addEventListener('click', function () { setHover(0); goTo(other); });
     b.addEventListener('mouseenter', function () { setHover(other); });
     b.addEventListener('mouseleave', function () { setHover(0); });
@@ -3754,14 +4002,14 @@
     }
     if (!reduce) flare = { n: n, t: 0 };
     if (n === active) { renderQuest(); restartAnim(ui.quest, 'pop'); }
-    say((all ? 'Quest done. ' : 'Step ' + (i + 1) + ' done. ') + String(step.win || '') + (all ? ' Island stamped.' : ''));
+    say(all ? trf('Quest done. {0} Island stamped.', String(step.win || '')) : trf('Step {0} done. {1}', i + 1, String(step.win || '')));
     if (all) return;
     // The win line stays long enough to read 22 words (about six seconds), then the next step takes its place.
     setTimeout(function () {
       if (questState[n] !== st || st.show !== i) return;
       st.show = i + 1;
       st.phase = 'ask';
-      if (n === active) { renderQuest(); say('Quest, step ' + (i + 2) + ': ' + q.steps[i + 1].ask); }
+      if (n === active) { renderQuest(); say(trf('Quest, step {0}: {1}', i + 2, q.steps[i + 1].ask)); }
     }, 6000);
   }
 
@@ -3788,13 +4036,13 @@
     if (ui.step) {
       ui.step.textContent = stop >= 0
         ? 'Short tour · stop ' + (stop + 1) + ' of ' + tour.length + ' · island ' + active
-        : 'Island ' + active + ' of ' + N + ' · ' + (L === 'explore' ? '' : 'Part ' + part.id + ' · ') + part.name;
+        : L === 'explore' ? trf('Island {0} of {1} · {2}', active, N, part.name) : trf('Island {0} of {1} · Part {2} · {3}', active, N, part.id, part.name);
     }
     if (ui.title) ui.title.textContent = titleFor(active, L);
     if (canvas) {
       canvas.setAttribute('aria-label', overview
         ? '3D view of the whole trail: ' + N + ' islands on a rising spiral'
-        : '3D view of island ' + active + ', ' + titleFor(active, L) + (def && def.tagline ? ': ' + def.tagline : ''));
+        : def && def.tagline ? trf('3D view of island {0}, {1}: {2}', active, titleFor(active, L), def.tagline) : trf('3D view of island {0}, {1}', active, titleFor(active, L)));
     }
     // Explore opens with the question (the tagline stands in for an island without one); Study has it under the title.
     var hook = L === 'explore' ? hookOf(def) : (L === 'study' && def && def.hook ? String(def.hook) : '');
@@ -3834,7 +4082,7 @@
         ui.next.appendChild(el('span', 'next-main', 'The short tour ends here'));
         ui.next.appendChild(el('span', 'next-hook', 'See all ' + N + ' islands'));
       } else if (tease) {
-        ui.next.appendChild(el('span', 'next-main', 'Next: ' + titleFor(toNext, 'explore')));
+        ui.next.appendChild(el('span', 'next-main', trf('Next: {0}', titleFor(toNext, 'explore'))));
         if (hookOf(defs[toNext])) ui.next.appendChild(el('span', 'next-hook', hookOf(defs[toNext])));
       }
     }
@@ -3952,7 +4200,7 @@
       var def = defs[active];
       if (ui.welcomeGo) {
         ui.welcomeGo.textContent = (hadProgress || lensStored)
-          ? 'Continue at island ' + active + (def ? ': ' + titleFor(active, lens) : '')
+          ? (def ? trf('Continue at island {0}: {1}', active, titleFor(active, lens)) : 'Continue at island ' + active)
           : (onTour() && tour.indexOf(active) >= 0 ? 'Start the short tour' : 'Start at island ' + active);
       }
       syncLensUi();
@@ -4225,7 +4473,7 @@
       restart();
       if (voyage.on && !overview) { voyage.tr = null; beginTransition(from, n); showVoyageLine(from); }
       var dn = defs[n], line = lens === 'explore' ? hookOf(dn) : (dn && dn.tagline ? dn.tagline : '');
-      say('Island ' + n + ' of ' + N + ': ' + titleFor(n, lens) + '.' + (line ? ' ' + line : ''));
+      say(line ? trf('Island {0} of {1}: {2}. {3}', n, N, titleFor(n, lens), line) : trf('Island {0} of {1}: {2}.', n, N, titleFor(n, lens)));
     } else if (reset) {
       renderCard();
       restart();
@@ -4257,6 +4505,8 @@
     ui.btnMap = $('btn-map');
     ui.overview = $('btn-overview');
     ui.voyage = $('btn-voyage');
+    ui.lang = $('lang-pick');
+    ui.langBtns = Array.prototype.slice.call(document.querySelectorAll('.lang-btn'));
     ui.voyageLine = $('voyage-line');
     ui.voyagePart = $('voyage-part');
     ui.hint = $('hint');
@@ -4430,6 +4680,8 @@
     }
     if (ui.overview) ui.overview.addEventListener('click', function () { setOverview(!overview); });
     if (ui.voyage) ui.voyage.addEventListener('click', function () { setVoyage(!voyage.on); });
+    if (ui.lang) ui.lang.addEventListener('change', function () { setLang(ui.lang.value); });
+    list(ui.langBtns).forEach(function (b) { b.addEventListener('click', function () { setLang(b.getAttribute('data-lang')); }); });
     if (ui.btnMap) ui.btnMap.addEventListener('click', function () { setMap(!mapOpen); });
     if (ui.mapClose) ui.mapClose.addEventListener('click', function () { setMap(false); });
     if (ui.scrim) ui.scrim.addEventListener('click', function () { setMap(false); });
@@ -4899,7 +5151,7 @@
       shadow: shadow, rig: rig,
       capture: capture, unload: unload, titles: titles, cards: cards, adapt: adapt, adaptRes: adaptRes,
       reloadThreads: refreshThreads,      // after changing PW.themes or PW.threads by hand
-      openWelcome: openWelcome, params: params, said: said, goal: goal, cam: cam, applySettings: applySettings, dataText: dataText, voyage: voyage
+      openWelcome: openWelcome, params: params, said: said, goal: goal, cam: cam, applySettings: applySettings, dataText: dataText, voyage: voyage, defs: defs
     };
 
     wasNarrow = narrow();
@@ -4908,6 +5160,8 @@
     restart();
     markSeen(active);
     if (!lensStored) openWelcome(false);    // a first visit: say what this is and offer the three lenses
+    // The language: the visitor's choice, else the browser's. Its dictionary is in the page already, or on its way.
+    setLang(i18n.pick(), true);
     // The voyage is how one travels, unless the visitor has switched it off.
     voyage.want = storeGet(VOYAGE_STORE) !== '0';
     if (voyage.want) setVoyage(true, true);

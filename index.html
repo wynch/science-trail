@@ -75,6 +75,20 @@ button, select { font: inherit; color: inherit; }
 /* The voyage switch (a prototype) hangs under the bar, so the island strip keeps its room. On a phone it is in the Menu. */
 #btn-voyage { position: fixed; right: var(--pad-r); top: calc(64px + env(safe-area-inset-top, 0px)); z-index: 3; }
 body.is-overview #btn-voyage { display: none; }
+/* The language switch hangs under the voyage switch; on a phone it is in the Menu, and the welcome panel has its own. */
+.lang-pick {
+  position: fixed; right: var(--pad-r); top: calc(106px + env(safe-area-inset-top, 0px)); z-index: 3;
+  font: inherit; font-size: 13px; color: var(--text); background: var(--btn); border: 1px solid var(--panel-line);
+  border-radius: 999px; padding: 5px 10px; cursor: pointer;
+}
+.lang-pick:hover { background: var(--btn-hover); }
+.welcome-langs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.lang-btn {
+  font: inherit; font-size: 13px; color: var(--muted); background: transparent; border: 1px solid var(--panel-line);
+  border-radius: 999px; padding: 3px 12px; cursor: pointer;
+}
+.lang-btn:hover { color: var(--text); background: var(--btn-hover); }
+.lang-btn[aria-pressed="true"] { color: var(--level-ink); background: var(--level); border-color: transparent; }
 /* Voyage: the journey so far, one stretch per part, along the top edge. */
 .voyage-line { position: fixed; z-index: 4; top: 0; left: 0; right: 0; height: 3px; display: none; gap: 3px; pointer-events: none; }
 body.is-voyage .voyage-line { display: flex; }
@@ -452,7 +466,9 @@ body.is-overview[data-lens="explore"] .legend { display: none; }
 }
 body.is-overview .graph { display: none; }
 .graph-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.graph-head h2 { margin: 0 0 0 2px; min-width: 0; font-family: var(--font-head); font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-head h2 { margin: 0 0 0 2px; min-width: 0; font-family: var(--font-head); font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; line-height: 1.25;
+  /* A title may take two lines: in French and Spanish it often needs them. */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .graph canvas { display: block; width: 100%; height: 196px; margin-top: 6px; }
 /* Closed, the graph is one small button. */
 .graph.min { width: auto; max-width: min(360px, calc(100% - 32px)); padding: 6px; border-radius: 999px; }
@@ -606,6 +622,7 @@ kbd {
   .bar-btns .btn { padding: 9px 22px; font-size: 14px; }
   #btn-tour { display: inline-block; }
   #btn-voyage { position: static; }
+  .lang-pick { position: static; padding: 9px 14px; font-size: 14px; }
   .dot { width: 30px; height: 30px; font-size: 12px; }
   .hint { font-size: 12px; }
   .card, .card.wide {
@@ -643,6 +660,11 @@ kbd {
   <section class="welcome" id="welcome-panel" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-lead">
     <button class="x-btn" id="welcome-close" type="button" aria-label="Close">×</button>
     <h2 id="welcome-title">Science Trail</h2>
+    <div class="welcome-langs" role="group" aria-label="Language">
+      <button class="lang-btn" type="button" data-lang="en" lang="en" translate="no" aria-pressed="true">English</button>
+      <button class="lang-btn" type="button" data-lang="fr" lang="fr" translate="no" aria-pressed="false">Français</button>
+      <button class="lang-btn" type="button" data-lang="es" lang="es" translate="no" aria-pressed="false">Español</button>
+    </div>
     <p id="welcome-lead">Fifty live experiments, one voyage, from a rolling cart to the origin of life. You stay where you are: each scene takes itself apart and the next one assembles around you.</p>
     <p class="welcome-ask" id="welcome-ask">Pick how you want to read them. You can switch at any time in the top bar.</p>
     <div class="lens-choices" role="group" aria-labelledby="welcome-ask">
@@ -687,6 +709,11 @@ kbd {
     <button class="btn" id="btn-map" type="button" aria-expanded="false" aria-controls="map">Map</button>
     <button class="btn" id="btn-overview" type="button" aria-pressed="false">Overview</button>
     <button class="btn" id="btn-voyage" type="button" aria-pressed="false" title="Stay where you are: the islands come to you">Voyage</button>
+    <select class="lang-pick" id="lang-pick" aria-label="Language">
+      <option value="en" translate="no">English</option>
+      <option value="fr" translate="no">Français</option>
+      <option value="es" translate="no">Español</option>
+    </select>
     <button class="btn" id="btn-tour" type="button" hidden>See all 50</button>
   </div>
 </header>
@@ -819,6 +846,14 @@ kbd {
 <script src="js/stations-13.js"></script>
 <script src="js/stations-14.js"></script>
 <script src="js/stations-15.js"></script>
+<script>
+// The visitor's language, if it is not English: its dictionary loads here, before the page starts. The one-file
+// build already carries every dictionary.
+(function () {
+  var lang = PW.i18n.pick();
+  if (lang !== 'en' && !PW.i18n.dicts[lang]) document.write('<script src="js/i18n-' + lang + '.js"><\/script>');
+})();
+</script>
 <script>PW.start()</script>
 </body>
 </html>

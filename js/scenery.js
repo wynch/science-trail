@@ -905,7 +905,7 @@
         spin.push(holder);
         var num = (typeof p.id === 'number') ? p.id : i + 1;
         if (typeof PW.label === 'function') {
-          var lab = PW.label('Part ' + num + ' · ' + p.name, { h: 1.3, color: css(hex) });
+          var lab = PW.label(typeof PW.trf === 'function' ? PW.trf('Part {0} · {1}', num, p.name) : 'Part ' + num + ' · ' + p.name, { h: 1.3, color: css(hex) });
           lab.material.depthTest = true;                    // demos in front must hide it
           lab.position.set(0, 3, 0);
           grp.add(lab);

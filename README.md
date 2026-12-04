@@ -9,6 +9,7 @@ You stay where you are: each scene takes itself apart and the next one assembles
 - **Six parts, fifty stops.** Foundations, classical machinery, fields and spacetime, quantum and cosmos, chemistry, life.
 - **Three ways to read it.** *Explore*: one question and a small quest per stop. *Study*: text, theory, graphs and experiments to try. *Expert*: every control, typed values, seeded and repeatable runs, data export, and an "Under the hood" page that says how each model is computed, where it breaks and what is still open.
 - **Links between ideas.** 151 threads say which stop builds on which, with the shared equation where there is one.
+- **Three languages.** English, French and Spanish, switched from the page; it opens in your browser's language when that is one of the three.
 - **A map when you want it.** The Overview shows all fifty stops as islands on a helix; the Voyage button switches between travelling in place and walking that trail.
 
 ## How it is made
