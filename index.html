@@ -335,6 +335,35 @@ body.is-overview .card { display: none; }
 }
 .quest.pop { animation: quest-pop 0.9s ease-out; }
 
+/* ---- Explore: the bet on the island's question, placed before playing */
+.bet { margin: 10px 0 0; padding: 8px 12px 10px; border-radius: 12px; border: 1px solid var(--panel-line); background: var(--btn); }
+.bet-label {
+  display: block; margin: 0 0 4px; font-family: var(--font-head); font-size: 12px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+}
+.bet-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.bet-btn { flex: 1 1 auto; min-height: 44px; padding: 8px 12px; font-size: 15px; font-weight: 500; text-align: center; border-color: var(--level); }
+.bet p { margin: 0; font-size: 15px; line-height: 1.35; }
+.bet-mine { font-weight: 600; }
+.bet-miss { margin-top: 4px !important; font-size: 14px !important; color: var(--text); }
+.bet.right { border-color: var(--stamp); }
+.bet.right .bet-label { color: var(--stamp); }
+.bet.wrong { border-color: var(--level); }
+.bet.pop { animation: quest-pop 0.9s ease-out; }
+.met-why { display: block; margin-top: 4px; font-size: 14px; }
+.open-go { margin-top: 6px; --c: var(--level); }
+.open-go-n { font-weight: 600; margin-right: 6px; }
+.pin-guess-label { display: block; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.pin-guess {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 7px 9px; border-radius: 8px;
+  border: 1px solid var(--panel-line); background: var(--panel-solid); color: var(--text); font: inherit; font-size: 14px;
+}
+.pin-mine { margin-top: 8px !important; }
+.pin-mine b { font-weight: 600; }
+.pin-judge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.pin-judge .btn { margin-top: 0; }
+.pin-note { margin-top: 8px !important; font-size: 13px; color: var(--muted); }
+
 /* ---- Expert: typed values, the seed row, copy and paste */
 .num {
   width: 76px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--panel-line); background: var(--panel-solid);
@@ -732,6 +761,7 @@ kbd {
     <p class="hook" id="card-hook" hidden></p>
     <p class="tagline" id="card-tagline" hidden></p>
     <div id="card-body">
+      <div class="bet" id="card-bet" role="group" aria-label="Your bet" hidden></div>
       <div class="quest" id="card-quest" role="group" aria-labelledby="quest-label" hidden>
         <span class="quest-label" id="quest-label">Quest</span>
         <p id="quest-text"></p>
@@ -758,6 +788,10 @@ kbd {
           <h2>What you saw</h2>
           <p id="card-saw-text"></p>
         </section>
+        <section class="mini" id="card-met" hidden>
+          <h2>You met this before</h2>
+          <p id="card-met-body"></p>
+        </section>
         <div id="graph-slot"></div>
         <dl class="readout" id="card-readout"></dl>
         <div class="xcopy" id="card-copy" hidden>
@@ -777,6 +811,11 @@ kbd {
         <section class="mini" id="card-fact" hidden>
           <h2>Out in the world</h2>
           <p id="card-fact-text"></p>
+        </section>
+        <section class="mini" id="card-open" hidden>
+          <h2>Still open</h2>
+          <p id="card-open-text"></p>
+          <button class="lchip open-go" id="card-open-go" type="button" hidden></button>
         </section>
         <div class="links" id="card-links" hidden></div>
         <button class="btn deeper" id="btn-deeper" type="button" hidden>Go deeper</button>
@@ -813,6 +852,14 @@ kbd {
     <button class="btn small" id="btn-map-close" type="button">Close</button>
   </div>
   <div class="map-list" id="map-list"></div>
+  <div class="map-foot" role="group" aria-labelledby="scenery-name">
+    <span class="map-foot-name" id="scenery-name">Scenery</span>
+    <span class="seg">
+      <button class="seg-btn" type="button" data-scenery="on" aria-pressed="true">On</button>
+      <button class="seg-btn" type="button" data-scenery="off" aria-pressed="false">Off</button>
+    </span>
+    <span class="map-foot-note">Off: only the experiment</span>
+  </div>
   <div class="map-foot" role="group" aria-labelledby="gfx-name">
     <span class="map-foot-name" id="gfx-name">Graphics</span>
     <span class="seg">

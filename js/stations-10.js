@@ -363,6 +363,10 @@
           done: function () { return s.pushT >= 0 && s.t - s.pushT > 2 && balanced(); },
           win: 'Knock it off balance and it finds the same mix again, wherever you start from.' }
       ],
+      bet: { options: ['They run out of energy', 'Heat kicks some back up', 'Some can never hop'], right: 1,
+        miss: 'Many think the balls stop once they land low. They never stop hopping: heat keeps throwing some back up, so both platforms stay filled.', after: 1 },
+      notYet: 'This island says where a reaction ends up, but not how long it takes to get there.',
+      notYetAt: 35,
       explore: { title: 'Reactions that stop halfway' },
       level: 'Second-year university',
       law: 'K = e^(−ΔG°/RT)',
@@ -857,7 +861,7 @@
       n: 35,
       title: 'Reaction rates',
       tagline: 'The barrier sets the pace',
-      hook: 'How can a higher hill turn a one-second reaction into one that takes years?',
+      hook: 'A slightly taller hill: how much longer does the reaction take?',
       quest: [
         { ask: 'Raise the hill until the real half-life is longer than a day.',
           done: function () { return s.half > 86400; },
@@ -867,6 +871,10 @@
           done: function () { return s.dayEa >= 0 && s.EaCat >= s.dayEa && s.T > s.dayT && s.half > 0 && s.half < 60; },
           win: 'Warmth gives more balls the energy to cross. That is why food keeps in the fridge and cooks on the stove.' }
       ],
+      bet: { options: ['A little longer', 'A few times longer', 'Vastly longer'], right: 2,
+        miss: 'Many expect a small rise to cost a small wait. Each small rise multiplies the wait again, so it soon runs to years.', after: 1 },
+      notYet: 'A cell cannot heat itself to speed things up, so how does it speed one reaction and leave the rest alone?',
+      notYetAt: 41,
       explore: { text: 'To react, a ball must climb the hill. Few have enough energy, so a taller hill or a colder flask slows things enormously. The balls show the rate, not real paths. A half-life always lasts six seconds here; the real one is printed.' },
       level: 'Second-year university',
       law: 'k = A·e^(−Eₐ/RT)',
@@ -1341,7 +1349,7 @@
       n: 36,
       title: 'Acids, bases and electrons',
       tagline: 'Trading protons and electrons',
-      hook: 'Why does the liquid turn pink all at once, and a battery go flat?',
+      hook: 'Drop by drop, does the liquid turn pink slowly or all at once?',
       quest: [
         { ask: 'Tick Run to open the tap and wait for the liquid to turn pink.',
           done: function () { return s.demo === 'titration' && s.pH > 9.1; },
@@ -1350,6 +1358,10 @@
           done: function () { return s.demo === 'battery' && s.E < 0.0005; },
           win: 'The battery pushes electrons only while copper is left in the water to take them. Then the push is gone.' }
       ],
+      bet: { options: ['All at once, late', 'A bit pinker each drop', 'Pink from the first drop'], right: 0,
+        miss: 'Many expect the colour to build drop by drop. The acid swallows the base until it runs out; then one drop turns it pink.', after: 1 },
+      notYet: 'Your cells run on a kind of battery too: electrons and protons on the move. How do they keep it charged?',
+      notYetAt: 43,
       // The Explore opening: the titration, tap closed, no base added yet.
       explore: { title: 'Acids and batteries', start: { demo: 'titration', acid: 'acetic', vol: 0, run: false } },
       level: 'First-year university',

@@ -231,6 +231,12 @@
           done: function () { return isFinite(s.g) && s.Sx - s.St < 0.005; },
           win: 'Zero is the floor, and you only reach it on the real path. You cannot beat the path nature picks.' }
       ],
+      bet: {
+        options: ['Yes, with a small bend', 'Yes, with a big wiggle', 'No, nothing beats it'],
+        right: 2,
+        miss: 'Many expect some clever bend to beat nature. Every bend or wiggle adds cost; only the real path gets the bar to zero.'
+      },
+      notYet: 'On a spring swinging long enough, the real path stops being the cheapest. So what does nature really pick, and why?',
       explore: { title: 'The cheapest path' },
       build: function (g) {
         var steel = PW.mat(C.steel, { rough: 0.5, metal: 0.4 });
@@ -290,10 +296,10 @@
         g.add(ballT, ballX);
         arrVT = PW.arrow(C.mint);
         arrVX = PW.arrow(C.amber);
-        arrG = PW.arrow(C.coral);
+        arrG = PW.arrow(C.violet);   // gravity is violet on every island
         g.add(arrVT, arrVX, arrG);
         lblV = PW.label('v', { h: 0.3, color: css(C.amber) });
-        lblG = PW.label('m g', { h: 0.3, color: css(C.coral) });
+        lblG = PW.label('m g', { h: 0.3, color: css(C.violet) });
         lblTrue = PW.label('real path', { h: 0.28, color: css(C.mint) });
         lblTrial = PW.label('trial path', { h: 0.28, color: css(C.amber) });
         lblClock = PW.label('t = 0.0 s', { h: 0.34 });
@@ -572,6 +578,14 @@
           done: function () { return s.angle <= 60 && s.T >= 15 && s.t1 < 0; },
           win: 'Gentle swings stay side by side. Only wild swings blow a tiny gap up.' }
       ],
+      bet: {
+        options: ['Alike to the eye', 'Exactly alike', 'Alike to a hair'],
+        right: 1,
+        miss: 'Many expect a gap too small to see to stay small. In a wild swing it grows every second until the two part.',
+        after: 1
+      },
+      notYet: 'Can the number of animals in a forest jump about as wildly as these pendulums, never settling into a pattern?',
+      notYetAt: 49,
       build: function (g) {
         var dark = PW.mat(C.slate, { rough: 0.8, emissive: 0.1 });
         var steel = PW.mat(C.steel, { rough: 0.45, metal: 0.5 });
@@ -886,6 +900,14 @@
           done: function () { return s.start === 'pluck' && s.T > 3; },
           win: 'A pluck is not a new dance. It is several of the patterns playing at once.' }
       ],
+      bet: {
+        options: ['One per weight', 'Just one or two', 'Endless different dances'],
+        right: 0,
+        miss: 'Many expect endless dances. A row has exactly one special pattern per weight; any other motion is a few of them at once.',
+        after: 1
+      },
+      notYet: 'Atoms in a molecule are held together like weights on springs. Do they shake in a few patterns like these?',
+      notYetAt: 32,
       explore: { title: 'Weights on springs' },
       build: function (g) {
         var dark = PW.mat(C.slate, { rough: 0.8, emissive: 0.12 });
@@ -1194,7 +1216,7 @@
     PW.addStation({
       n: 16,
       title: 'Spinning top',
-      hook: 'How slowly can a top spin before it falls over?',
+      hook: 'Spin a top slower and slower: what happens before it falls?',
       tagline: 'Why a top stays up',
       level: 'Upper-division',
       law: 'Ω ≈ M·g·l / (I₃·ω₃)',
@@ -1209,6 +1231,13 @@
           done: function () { return s.fallen <= 0 && s.T >= 8 && s.hi < TH_FLOOR && s.hi > TH_DEEP; },
           win: 'Just fast enough, it nods almost to the floor and climbs back. Spin is all that holds it up.' }
       ],
+      bet: {
+        options: ['It holds steady, then drops', 'It nods deeper and deeper'],
+        right: 1,
+        miss: 'Many expect a top to hold steady, then suddenly drop. The slower it spins, the deeper it nods, until it hits the floor.',
+        after: 1
+      },
+      notYet: 'Why does a real top on a table straighten up by itself? Here the tip cannot slide, so it never does.',
       build: function (g) {
         var dark = PW.mat(C.slate, { rough: 0.8, emissive: 0.1 });
         var steel = PW.mat(C.steel, { rough: 0.35, metal: 0.6 });

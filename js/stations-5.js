@@ -310,6 +310,13 @@
           done: function () { return RHO * s.U * s.G > 30; },
           win: 'More spin and more wind both add lift. This is how a spinning ball curves in the air.' }
       ],
+      bet: {
+        options: ['Across the wind', 'Straight downwind', 'No push at all'],
+        right: 0,
+        miss: 'Many expect the wind to shove it downwind. Here the push is across the wind: up or down, as the spin decides.',
+        after: 1
+      },
+      notYet: 'Real air also pushes a spinning ball backward and leaves swirls behind it. What is missing from this perfectly smooth air?',
       explore: { title: 'Spin makes lift' },
       build: function (g) {
         // Stand, motor and axle, all behind the flow plane.
@@ -686,6 +693,14 @@
           done: function () { return st.T > TC && energy(0) > -1.2; },
           win: 'Above about 2.3 heat shakes neighbours apart and the patches cannot hold. The tipping point is the same both ways.' }
       ],
+      bet: {
+        options: ['Only when nearly frozen', 'Bit by bit while cooling', 'Suddenly, at one temperature'],
+        right: 2,
+        miss: 'Many expect order to creep in slowly as it cools. Instead big patches form below one tipping temperature, near 2.3, and break above it.',
+        after: 1
+      },
+      notYet: 'Water freezes and boils just as suddenly. But molecules are not tiles that point up or down, so what makes them agree?',
+      notYetAt: 33,
       explore: { title: 'Tiny magnets', start: { T: 3.5 } },
       build: function (g) {
         var cz = -0.2, half = W / 2;
@@ -995,7 +1010,7 @@
     PW.addStation({
       n: 19,
       title: 'Radiation',
-      hook: 'Shake two charges: what travels outward, and in which direction?',
+      hook: 'Shake two charges back and forth: which way do the waves go?',
       tagline: 'Shaken charges make light',
       level: 'Upper-division',
       law: 'P = μ₀·p₀²·ω⁴ / (12π·c)',
@@ -1010,6 +1025,13 @@
           done: function (p) { return !!p && !!p.lobe; },
           win: 'The waves leave sideways, like a doughnut around the charges. None go out along the line they move on.' }
       ],
+      bet: {
+        options: ['Along the shaking line', 'Evenly in every direction', 'Out to the sides'],
+        right: 2,
+        miss: 'Many expect waves to spread evenly or along the shaking. Most go out sideways, like a doughnut, and none go along the line.'
+      },
+      notYet: 'An electron circling in an atom is a shaken charge too. Why does it not shine its energy away and fall in?',
+      notYetAt: 24,
       explore: { title: 'Making light' },
       build: function (g) {
         // Arrow sites on rings around the dipole.
@@ -1409,6 +1431,14 @@
           done: function (p) { return st.shape !== 'pure' && !!p && p.width >= 2.4; },
           win: 'A wide wave needs only a few pure waves. Narrow in one row always means wide in the other.' }
       ],
+      bet: {
+        options: ['They spread out wide', 'They bunch up too', 'Nothing changes'],
+        right: 0,
+        miss: 'Many expect the pure waves to bunch up along with the wave. A narrow wave needs a wide spread of pure waves.',
+        after: 1
+      },
+      notYet: 'In quantum physics a particle is a wave like this. Left alone, does it stay narrow or spread as time passes?',
+      notYetAt: 23,
       explore: { title: 'Squeezing a wave' },
       build: function (g) {
         var i, x, dark = PW.mat(C.ink, { rough: 0.9 }), frameMat = PW.mat(C.slate, { rough: 0.7 });

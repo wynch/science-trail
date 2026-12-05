@@ -576,6 +576,10 @@
           done: function () { return st.melted && st.eps >= 2.8 && st.agg > 0.7; },
           win: 'Nobody placed them. Sticky tails hide from the water together, and round balls are what you get.' }
       ],
+      bet: { options: ['Heads grab each other', 'Oily tails huddle together', 'Pure luck'], right: 1,
+        miss: 'Many think the heads hold the ball, or that it is luck. Heads just face the water; sticky tails, huddling together, build it.' },
+      notYet: 'Slimmer molecules like these make sheets: the skin round every cell. How do cells store energy across that skin?',
+      notYetAt: 43,
       explore: { title: 'Soap that builds itself',
         text: 'Each molecule has a blue head that likes water and two amber tail beads that avoid it. Water is not drawn. Tails that touch stick, so the molecules gather with tails inside and heads outside: a tiny ball. Nobody gives instructions.' },
       level: 'Upper-division',
@@ -602,7 +606,7 @@
         var dot = new THREE.SphereGeometry(0.13, 14, 10);
         var headDot = at(g, new THREE.Mesh(dot, new THREE.MeshBasicMaterial({ color: C.sky })), -5.3, 0.52, z);
         tag(g, 'head: likes water', -4.2, 0.52, z, 0.2, css(C.sky));
-        at(g, new THREE.Mesh(dot, new THREE.MeshBasicMaterial({ color: C.amber })), -2.6, 0.52, z);
+        var tailDot = at(g, new THREE.Mesh(dot, new THREE.MeshBasicMaterial({ color: C.amber })), -2.6, 0.52, z);
         tag(g, 'tail: avoids water', -1.45, 0.52, z, 0.2, css(C.amber));
         tag(g, 'water fills the box and is not drawn', 1.9, 0.52, z, 0.18, MUTED);
 
@@ -627,7 +631,7 @@
         gAgg.mark.visible = false;
         gSize.mark.visible = false;
         // Voyage: the molecules are instanced, so the water box, a legend bead and a gauge column travel on.
-        this.anchors = { water: water, headDot: headDot, aggBar: gAgg.fill };
+        this.anchors = { water: water, headDot: headDot, tailDot: tailDot, aggBar: gAgg.fill };
         this.voyageStands = [plinth, postL, postR];
 
         built = true;
@@ -1223,6 +1227,10 @@
           done: function () { return st.opened && st.Teff <= 0.6 && st.compact && st.eShow <= -6; },
           win: 'Nobody folds it. Random wriggles that stick whenever amber beads touch are enough to find the ball.' }
       ],
+      bet: { options: ['Folded step by step', 'Heat squeezes it tight', 'Random wriggles that stick'], right: 2,
+        miss: 'Many think something folds it, or that heat packs it. Heat shakes it open; once cooler, random wriggles stick, amber to amber.' },
+      notYet: 'A folded protein can grip one kind of molecule and change it fast. How does its shape do that?',
+      notYetAt: 41,
       explore: { text: 'A protein is a chain of beads. Amber beads avoid water; blue beads like it. Amber beads that touch lower the energy. Random moves, kept more readily when they lower it, fold the chain around an amber core. Heat opens it again.' },
       level: 'Upper-division',
       law: 'E = −ε × (H–H contacts)',
@@ -1275,7 +1283,7 @@
         var dot = new THREE.SphereGeometry(0.13, 14, 10);
         var hDot = at(g, new THREE.Mesh(dot, new THREE.MeshBasicMaterial({ color: C.amber })), -5.35, 0.5, z);
         tag(g, 'H: avoids water', -4.35, 0.5, z, 0.19, css(C.amber));
-        at(g, new THREE.Mesh(dot, new THREE.MeshBasicMaterial({ color: C.sky })), -3.0, 0.5, z);
+        var pDot = at(g, new THREE.Mesh(dot, new THREE.MeshBasicMaterial({ color: C.sky })), -3.0, 0.5, z);
         tag(g, 'P: likes water', -2.1, 0.5, z, 0.19, css(C.sky));
         g.add(segments([-0.95, 0.5, z, -0.55, 0.5, z], C.coral, 0.95));
         tag(g, 'touching H pair: −ε', 0.65, 0.5, z, 0.19, css(C.coral));
@@ -1286,7 +1294,7 @@
         coreArrow.setVec(o3.set(LX0 + 1.5, LY1 - 0.75, z), v3.set(1.5, -1.0, 0));
         coreLabel = tag(g, 'H beads hide inside', LX0 + 1.5, LY1 - 0.45, z, 0.18, css(C.amber));
         // Voyage: the chain is instanced, so its board, a legend bead and the thermometer column travel on.
-        this.anchors = { board: board, hDot: hDot, tempBar: therm.fill };
+        this.anchors = { board: board, hDot: hDot, pDot: pDot, tempBar: therm.fill };
         this.voyageStands = [plinth, postL, postR];
 
         built = true;
@@ -1845,7 +1853,7 @@
       n: 41,
       title: 'Enzymes',
       tagline: 'A pocket that speeds reactions',
-      hook: 'How can one enzyme change thousands of molecules without being used up?',
+      hook: 'Does an enzyme get used up as it changes molecule after molecule?',
       quest: [
         { ask: 'Slide Amount of blue beads up until nearly every pocket is busy.',
           done: function () { return st.S >= 5 && st.busy > 0.8; },
@@ -1854,6 +1862,10 @@
           done: function () { return st.kcat >= 10 && st.tP >= 500; },
           win: 'Twelve enzymes, hundreds of beads changed, and every enzyme comes out unchanged, ready for the next one.' }
       ],
+      bet: { options: ['No, it comes out unchanged', 'Yes, it wears down', 'Yes, after one use'], right: 0,
+        miss: 'Many expect an enzyme to wear out like fuel. It holds each molecule a moment, then lets go unchanged, ready for the next.' },
+      notYet: 'Here the twelve enzymes never change in number; a real cell makes more when it needs them. Who decides?',
+      notYetAt: 45,
       explore: { text: 'Each coral blob is an enzyme with a pocket. A blue bead that lands in a free pocket is either let go or turned into a green product. More blue beads mean more product, until every pocket is busy: the rate levels off.' },
       level: 'Second-year university',
       law: 'v = V_max·[S] / (K_M + [S])',

@@ -892,6 +892,8 @@
   var SH_DIST = 45;                   // sun to island centre, m
   var gfx = { mode: 'auto', level: 3, glow: false, shadows: false, phone: false };
   var GFX_STORE = 'physics-trail-gfx';
+  var PLAIN_STORE = 'science-trail-plain';
+  var plain = false;                  // true: the scenery file is left out for this page load
   var rig = null;                     // { hemi, sun, fill }: the world's lights
   var shadow = { at: 0, k: 0, clock: 0, casters: 0 };    // island the shadow box sits on, strength 0..1
   var fx = null;                      // glow: render targets and passes, built when first needed
@@ -2593,6 +2595,8 @@
   var stamps = {};            // n -> true: islands whose quest has been won
   var questState = {};        // n -> { won: [bool per step], show: step on show, phase: 'ask' or 'win' }
   var questClock = 0;
+  var bets = {};              // n -> index of the answer the visitor bet on, before playing
+  var BET_STORE = 'science-trail-bets';
   var questErr = {};          // n -> true once a done() that threw has been logged
   var opened = {};            // n -> true: explore.start has been applied this session
   var flare = null;           // { n, t }: the rim of island n is flaring, t from 0 to 1
@@ -2605,6 +2609,7 @@
   var welcome = { open: false, back: null };
 
   function storeGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+  function wantPlain() { return storeGet(PLAIN_STORE) === '1' || /[?&]plain=1\b/.test(String(window.location && window.location.search || '')); }
   function storeSet(key, v) { try { window.localStorage.setItem(key, v); } catch (e) { /* no storage: lasts until reload */ } }
 
   // The lens the card is drawn in: "Go deeper" raises Explore to Study for one island.
@@ -2654,6 +2659,13 @@
         if (l >= 1 && l <= N) lastSeen = l;
       }
     } catch (e) { /* unreadable: start afresh */ }
+    try {
+      var bv = JSON.parse(storeGet(BET_STORE) || 'null');
+      if (bv && typeof bv === 'object') Object.keys(bv).forEach(function (k) {
+        var bn = Math.round(Number(k)), bi = Math.round(Number(bv[k]));
+        if (bn >= 1 && bn <= N && bi >= 0 && bi < 4) bets[bn] = bi;
+      });
+    } catch (e2) { /* unreadable: no bets */ }
     hadProgress = lastSeen > 0;
     hintDone = storeGet(HINT_STORE) === '1';
     var saved = storeGet(LENS_STORE);
@@ -3046,6 +3058,7 @@
     var first = ui.controls && ui.controls.querySelector('.pulse');
     if (first) first.classList.remove('pulse');
     syncSaw();
+    renderQuest();
   }
 
   // Explore: the island's text appears once the visitor has played, under "What you saw".
@@ -3055,6 +3068,68 @@
     var on = effLens() === 'explore' && !!touched[active] && !!text;
     if (ui.saw) ui.saw.hidden = !on;
     if (ui.sawText && on && ui.sawText.textContent !== text) ui.sawText.textContent = text;
+    syncMet();
+    syncOpen();
+  }
+
+  // Explore: once the visitor has played, one line back to an island already visited that this one builds on.
+  // The closest kinds of link come first: the same mathematics, then a limit, an analogy, a contrast.
+  var MET_ORDER = ['same mathematics', 'limit', 'analogy', 'contrast', 'builds on', ''];
+  var metFor = '';
+  function syncMet() {
+    var box = ui.met;
+    if (!box) return;
+    var Lk = linksOf[active], best = null, rank = 99;
+    if (effLens() === 'explore' && touched[active] && Lk) {
+      Lk.back.forEach(function (t) {
+        if (!seen[t.from] || !t.why) return;
+        var r = MET_ORDER.indexOf(t.kind);
+        if (r < 0) r = MET_ORDER.length;
+        if (r < rank || (r === rank && best && t.from > best.from)) { rank = r; best = t; }
+      });
+    }
+    var key = best ? active + ':' + best.from : '';
+    box.hidden = !best;
+    if (key === metFor) return;
+    metFor = key;
+    if (ui.metBody) {
+      ui.metBody.textContent = '';
+      if (best) {
+        ui.metBody.appendChild(linkChip(best, best.from, false));
+        ui.metBody.appendChild(el('span', 'met-why', best.why));
+      }
+    }
+  }
+
+  // "Still open": what this island's model cannot explain yet, and the island that takes it up. Study and Expert
+  // show it from the start; Explore once the quest is won (or, without a quest, once the visitor has played).
+  var openFor = '';
+  function syncOpen() {
+    var box = ui.open;
+    if (!box) return;
+    var def = defs[active], text = def && def.notYet ? String(def.notYet) : '';
+    var on = !!text;
+    if (on && effLens() === 'explore') {
+      var q = questOf(active);
+      on = q ? q.st.won.indexOf(false) < 0 : !!touched[active];
+    }
+    box.hidden = !on;
+    var at = on ? Math.round(Number(def.notYetAt)) : 0;
+    if (!(at > active && at <= N && defs[at])) at = 0;
+    var key = on ? active + ':' + at : '';
+    if (key === openFor) return;
+    openFor = key;
+    if (ui.openText) ui.openText.textContent = on ? text : '';
+    if (ui.openGo) {
+      ui.openGo.hidden = !at;
+      ui.openGo.textContent = '';
+      if (at) {
+        ui.openGo.appendChild(el('span', 'open-go-n', String(at)));
+        ui.openGo.appendChild(el('span', '', titleFor(at, effLens())));
+        ui.openGo.setAttribute('aria-label', trf('Go to {0}', stationName(at)));
+        ui.openGo.onclick = function () { goTo(at); };
+      }
+    }
   }
 
   // Expert: the range a typed value may take. hardMin and hardMax widen the slider's own range, never narrow it.
@@ -3378,7 +3453,7 @@
     if (!items.length) return;
     box.appendChild(el('p', 'try-intro', L === 'expert'
       ? 'Small experiments, each with its expected result. Pick one to keep it in view while you play.'
-      : 'Small experiments. Pick one, try it on the island, then reveal the result.'));
+      : 'Small experiments. Pick one, write down what you expect, try it on the island, then compare with the result.'));
     var ul = el('ul', 'try-list');
     items.forEach(function (text, i) {
       var part = splitTry(text);
@@ -3407,7 +3482,7 @@
 
   // Pins experiment i of the active island above the controls and shows the Play tab. One pin at a time.
   function pinTry(i) {
-    pin = { n: active, i: i, shown: false };
+    pin = { n: active, i: i, shown: false, guess: '', judged: 0 };
     showTab('play');
     renderPin();
     if (!ui.pin || ui.pin.hidden) return;
@@ -3437,14 +3512,56 @@
     box.appendChild(el('p', 'pin-do', part.todo));
     var open = pin.shown || L === 'expert' || !part.result;
     if (open) {
-      tryDone(pin.n, pin.i);
+      // Expert reads the result beside the experiment. Study earns the tick by predicting and then judging the
+      // prediction: looking at the result alone does not count.
+      if (L === 'expert' || !part.result) tryDone(pin.n, pin.i);
       if (part.result) {
+        if (pin.guess && L !== 'expert') {
+          var mine = el('p', 'pin-mine');
+          mine.appendChild(el('b', '', 'You predicted: '));
+          var gs = el('span', '', pin.guess);
+          gs.setAttribute('translate', 'no');
+          mine.appendChild(gs);
+          box.appendChild(mine);
+        }
         box.appendChild(expectedLine('pin-result', part.result));
+        if (pin.guess && L !== 'expert' && !pin.judged) {
+          var jr = el('div', 'pin-judge');
+          jr.appendChild(el('span', 'pin-judge-q', 'Was your prediction right?'));
+          [['Yes', 1], ['Not quite', 2]].forEach(function (o) {
+            var jb = el('button', 'btn small', o[0]);
+            jb.type = 'button';
+            jb.addEventListener('click', function () {
+              pin.judged = o[1];
+              tryDone(pin.n, pin.i);
+              renderPin();
+              try { box.focus({ preventScroll: true }); } catch (e) { box.focus(); }
+            });
+            jr.appendChild(jb);
+          });
+          box.appendChild(jr);
+        } else if (pin.judged === 2) {
+          box.appendChild(el('p', 'pin-note', 'Run it again and watch for the reason given above.'));
+        }
       }
     } else {
+      // Predict first: the visitor writes what they expect, then compares it with the result.
+      var lab = el('label', 'pin-guess-label', 'What do you expect? Write it down first.');
+      var guess = el('input', 'pin-guess');
+      guess.type = 'text';
+      guess.id = 'pin-guess';
+      guess.autocomplete = 'off';
+      guess.maxLength = 140;
+      guess.value = pin.guess || '';
+      guess.setAttribute('placeholder', 'Your prediction');
+      lab.setAttribute('for', 'pin-guess');
+      guess.addEventListener('input', function () { pin.guess = guess.value; });
+      box.appendChild(lab);
+      box.appendChild(guess);
       var rv = el('button', 'btn small', 'Reveal the result');
       rv.type = 'button';
       rv.addEventListener('click', function () {
+        pin.guess = guess.value.trim();
         pin.shown = true;
         renderPin();
         // The button is gone: the box takes the focus, and the result is read out through the live region.
@@ -3945,7 +4062,9 @@
   function renderQuest() {
     if (!ui.quest) return;
     var q = effLens() === 'explore' ? questOf(active) : null;
-    ui.quest.hidden = !q;
+    renderBet();
+    // The bet comes first: the quest waits for it, unless the visitor has already started to play.
+    ui.quest.hidden = !q || betWaiting(q);
     if (!q) return;
     var i = q.st.show, step = q.steps[i], won = q.st.phase === 'win', all = q.st.won.indexOf(false) < 0;
     ui.quest.classList.toggle('won', won);
@@ -3955,6 +4074,83 @@
         : 'Quest' + (q.steps.length > 1 ? ' · step ' + (i + 1) + ' of ' + q.steps.length : '');
     }
     if (ui.questText) ui.questText.textContent = String(won ? (step.win || 'Done.') : step.ask);
+  }
+
+  // ---- the bet: an answer to the island's question, given before playing
+  // def.bet = { options: ['…', '…'], right: index, miss: 'one sentence for a wrong bet', after: 1 or 2 (quest steps) }
+  function betOf(def) {
+    var b = def && def.bet;
+    if (!b || !Array.isArray(b.options) || b.options.length < 2 || b.options.length > 3) return null;
+    var r = Math.round(Number(b.right));
+    return r >= 0 && r < b.options.length ? b : null;
+  }
+
+  // True once enough quest steps are won for the bet to be answered.
+  function betSettled(b, q) {
+    var need = Math.round(Number(b.after));
+    if (!(need >= 1 && need <= q.steps.length)) need = q.steps.length;
+    return q.st.won.filter(Boolean).length >= need;
+  }
+
+  function betWaiting(q) {
+    var b = betOf(defs[active]);
+    return !!b && bets[active] === undefined && !touched[active] && !q.st.won[0];
+  }
+
+  function placeBet(n, i) {
+    if (bets[n] !== undefined) return;
+    bets[n] = i;
+    storeSet(BET_STORE, JSON.stringify(bets));
+    var b = betOf(defs[n]);
+    if (n !== active) return;
+    renderQuest();
+    if (b) say(trf('You bet: {0}. Now play to find out.', String(b.options[i])));
+    // The buttons are gone: the quest takes the focus, so a keyboard visitor lands on what to do next.
+    var first = ui.controls && ui.controls.querySelector('input, select, button');
+    if (first) { try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); } }
+  }
+
+  // The bet box under the question. Before the bet: the answers as buttons. After: the answer chosen, and once
+  // the quest has shown the result, whether it was right.
+  function renderBet() {
+    var box = ui.bet;
+    if (!box) return;
+    var def = defs[active], b = effLens() === 'explore' ? betOf(def) : null, q = b ? questOf(active) : null;
+    var has = bets[active] !== undefined && b && bets[active] < b.options.length;
+    var settled = !!q && betSettled(b, q);
+    var on = !!q && (has || !settled);
+    var key = on ? [active, has ? bets[active] : 'x', settled ? 1 : 0].join(':') : '';
+    box.hidden = !on;
+    if (box.getAttribute('data-key') === key) return;
+    box.setAttribute('data-key', key);
+    box.textContent = '';
+    box.classList.remove('right', 'wrong');
+    if (!on) return;
+    if (!has) {
+      box.appendChild(el('span', 'bet-label', 'Place your bet'));
+      var row = el('div', 'bet-row');
+      b.options.forEach(function (text, i) {
+        var bt = el('button', 'btn bet-btn', String(text));
+        bt.type = 'button';
+        bt.addEventListener('click', function () { placeBet(active, i); });
+        row.appendChild(bt);
+      });
+      box.appendChild(row);
+      return;
+    }
+    var mine = String(b.options[bets[active]]), ok = bets[active] === Math.round(Number(b.right));
+    if (!settled) {
+      box.appendChild(el('span', 'bet-label', 'Your bet'));
+      box.appendChild(el('p', 'bet-mine', mine));
+      return;
+    }
+    box.classList.add(ok ? 'right' : 'wrong');
+    box.appendChild(el('span', 'bet-label', ok ? '✓ Your bet was right' : '✗ Your bet was off'));
+    box.appendChild(el('p', 'bet-mine', mine));
+    if (!ok) {
+      box.appendChild(el('p', 'bet-miss', trf('The island says: {0}.', String(b.options[Math.round(Number(b.right))]))));
+      if (b.miss) box.appendChild(el('p', 'bet-miss', String(b.miss)));
+    }
   }
 
   function restartAnim(node, cls) {
@@ -4001,7 +4197,11 @@
       restartAnim(dots[n], 'stamp-in');
     }
     if (!reduce) flare = { n: n, t: 0 };
-    if (n === active) { renderQuest(); restartAnim(ui.quest, 'pop'); }
+    if (n === active) {
+      renderQuest(); restartAnim(ui.quest, 'pop'); syncOpen();
+      var wb = betOf(defs[n]);
+      if (wb && bets[n] !== undefined && betSettled(wb, q)) restartAnim(ui.bet, 'pop');
+    }
     say(all ? trf('Quest done. {0} Island stamped.', String(step.win || '')) : trf('Step {0} done. {1}', i + 1, String(step.win || '')));
     if (all) return;
     // The win line stays long enough to read 22 words (about six seconds), then the next step takes its place.
@@ -4541,6 +4741,12 @@
     ui.quest = $('card-quest');
     ui.questLabel = $('quest-label');
     ui.questText = $('quest-text');
+    ui.bet = $('card-bet');
+    ui.met = $('card-met');
+    ui.metBody = $('card-met-body');
+    ui.open = $('card-open');
+    ui.openText = $('card-open-text');
+    ui.openGo = $('card-open-go');
     ui.mapStamps = $('map-stamps');
     ui.welcomeStamps = $('welcome-stamps');
     ui.menu = $('btn-menu');
@@ -4577,6 +4783,18 @@
     ui.gfx = Array.prototype.slice.call(document.querySelectorAll('[data-gfx]'));
     ui.gfx.forEach(function (b) {
       b.addEventListener('click', function () { PW.setQuality(b.getAttribute('data-gfx')); });
+    });
+    // Scenery on or off. The world is built once, so the choice takes a reload.
+    ui.plain = Array.prototype.slice.call(document.querySelectorAll('[data-scenery]'));
+    plain = wantPlain();
+    ui.plain.forEach(function (b) {
+      b.setAttribute('aria-pressed', (b.getAttribute('data-scenery') === 'off') === plain ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        var off = b.getAttribute('data-scenery') === 'off';
+        if (off === plain) return;
+        storeSet(PLAIN_STORE, off ? '1' : '0');
+        window.location.reload();
+      });
     });
 
     loadTicks();
@@ -5094,7 +5312,10 @@
 
     new THREE.Sprite().geometry.userData.shared = true;     // one quad behind every sprite: unloading skips it
 
-    scenery = (PW.scenery && typeof PW.scenery === 'object') ? PW.scenery : null;
+    // Plain scene: the visitor's choice (map drawer), or ?plain=1 for a test. The scenery file is then left out:
+    // no clouds, far objects or island props, only the sky the engine draws itself.
+    plain = wantPlain();
+    scenery = (!plain && PW.scenery && typeof PW.scenery === 'object') ? PW.scenery : null;
     if (!scenery) buildSky();
     buildIslands();
     buildTitles();
@@ -5146,7 +5367,7 @@
       });
     }
 
-    PW._dbg = {
+    PW._dbg = { bets: bets, placeBet: placeBet, winStep: winStep, touch: touchControl,
       renderer: renderer, scene: scene, camera: camera, islands: islands, renderFrame: renderFrame, gfx: gfx, GFX: GFX, setLevel: setLevel,
       shadow: shadow, rig: rig,
       capture: capture, unload: unload, titles: titles, cards: cards, adapt: adapt, adaptRes: adaptRes,
@@ -5361,6 +5582,16 @@
 
     // The quest: well formed, and not won on arrival. From reset at the Explore opening values the first step
     // must stay unwon for two seconds of simulated time, checked four times a second as the engine does.
+    if (def.bet !== undefined) {
+      var bt = def.bet || {};
+      if (!Array.isArray(bt.options) || bt.options.length < 2 || bt.options.length > 3) note('bet needs two or three options');
+      else if (!(Math.round(Number(bt.right)) >= 0 && Math.round(Number(bt.right)) < bt.options.length)) note('bet.right is not one of the options');
+      if (typeof bt.miss !== 'string' || !bt.miss) note('bet has no miss line');
+      if (bt.after !== undefined && !(bt.after >= 1 && bt.after <= quest.length)) note('bet.after is not a quest step');
+      if (!quest.length) note('a bet needs a quest to settle it');
+    }
+    if (def.notYet !== undefined && (typeof def.notYet !== 'string' || !def.notYet)) note('notYet must be a sentence');
+    if (def.notYetAt !== undefined && !(def.notYetAt > n && def.notYetAt <= N)) note('notYetAt must be a later island');
     if (def.quest !== undefined) {
       if (!Array.isArray(def.quest) || quest.length < 1 || quest.length > 2) note('quest must be a list of one or two steps');
       quest.forEach(function (q, qi) {

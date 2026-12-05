@@ -317,7 +317,7 @@
       n: 25,
       title: 'Spin',
       tagline: 'Two answers, never in between',
-      hook: 'Why does every atom land on one of two spots, never in between?',
+      hook: 'Turn the magnet sideways to the spin. Where do the atoms land?',
       quest: [
         { ask: 'Set the tilt to zero, press Measure, and watch where the atoms land.',
           done: function () { var t = s.up + s.down; return (s.alpha < 3 * DEG || s.alpha > 177 * DEG) && t >= 12 && (s.up === 0 || s.down === 0); },
@@ -326,6 +326,13 @@
           done: function () { var t = s.up + s.down; return Math.abs(s.alpha - 90 * DEG) < 5.5 * DEG && t >= 24 && Math.min(s.up, s.down) >= 0.25 * t; },
           win: 'Sideways, each atom is a coin toss. Yet it still lands up or down, never in between.' }
       ],
+      bet: {
+        options: ['A smear in between', 'Only two spots', 'All in the middle'],
+        right: 1,
+        miss: 'Many expect a sideways spin to land somewhere in between. Each atom still lands up or down; the tilt only sets the odds.'
+      },
+      notYet: 'This island measures one spin at a time; it cannot say what happens when two spins are born linked.',
+      notYetAt: 26,
       explore: { text: 'The arrow on the sphere is a spin. The bench fires atoms in that same state through a tilted magnet: each one goes up or down, never in between. The tilt only sets the odds. Press Measure and the spin itself must choose.' },
       level: 'Upper-division',
       law: 'P(↑) = cos²(Θ/2)',
@@ -774,6 +781,12 @@
           done: function () { return s.q45 && s.l45; },
           win: 'A plan made beforehand links them less strongly than the real pairs. So no: they did not agree.' }
       ],
+      bet: {
+        options: ['No plan could do it', 'Yes, they had a plan', 'No way to tell'],
+        right: 0,
+        miss: 'Many think a plan made at the start explains it. A test settles it: real pairs link more strongly than any plan can.'
+      },
+      notYet: 'Real experiments lose many particles on the way, which leaves a gap a hidden plan could hide in; here every pair arrives.',
       explore: { title: 'Linked particles' },
       level: 'Graduate',
       law: 'E(a, b) = −cos(a − b),  S = 2√2 > 2',
@@ -1274,6 +1287,13 @@
           done: function () { return s.kind === 'bose' && s.T <= 0.2 && s.burn <= 0 && s.n0Now >= 0.9; },
           win: 'Bosons like company. Cold, they all pile into the lowest level together.' }
       ],
+      bet: {
+        options: ['All pile at the bottom', 'All stay spread out', 'Sharers pile, refusers stack up'],
+        right: 2,
+        miss: 'Many expect cold to settle every particle on the lowest level. Only sharers do that; refusers stack up one per slot, even ice-cold.'
+      },
+      notYet: 'Nothing here says what refusing to share does inside an atom, where electrons are the refusers.',
+      notYetAt: 30,
       explore: { title: 'Crowds of particles' },
       level: 'Graduate',
       law: 'n(ε) = 1 / (e^((ε−μ)/kT) ± 1)',
@@ -1788,6 +1808,13 @@
           done: function () { var m = s.m; return !!m && s.src === 'sliders' && m.aTurn !== m.aTurn && m.c.om >= 1 && m.c.ol >= 0.05; },
           win: 'Dark energy pushes space apart. With enough of it, even a heavy universe grows for ever.' }
       ],
+      bet: {
+        options: ['Fall back on itself', 'Stop and stay still', 'Grow for ever'],
+        right: 2,
+        miss: 'Many expect gravity to stop the stretching. Matter thins out as space grows, dark energy does not, so ours grows for ever.'
+      },
+      notYet: 'The dots here are plain points; nothing says how the first hydrogen became the carbon and iron we are made of.',
+      notYetAt: 29,
       level: 'Graduate',
       law: '(ȧ/a)² = H₀²·(Ω_r/a⁴ + Ω_m/a³ + Ω_k/a² + Ω_Λ)',
       text: 'Every dot is a galaxy. Space itself stretches, so each galaxy sees all the others move away, faster with distance. Matter slows the stretching and dark energy speeds it up. Change the mix and watch a universe coast, speed up, or fall back in a big crunch.',

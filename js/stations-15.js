@@ -413,6 +413,14 @@
           done: function () { return s.q2; },
           win: 'In a big herd luck evens out, and the better kind wins almost every time.' }
       ],
+      bet: {
+        options: ['Not always: luck counts', 'Yes, every time'],
+        right: 0,
+        miss: 'Many expect the better kind to win every time. While it is rare, bad luck can wipe it out first.',
+        after: 1
+      },
+      notYet: 'Here mutation only swaps one kind for the other. What if copying were so sloppy that no message could survive?',
+      notYetAt: 50,
       explore: { start: { N: 2, s: 0.05 },
         text: 'Each creature is amber or sky, and amber breeds a little better. Chance still decides who gets to breed. The wall shows 24 herds that started alike: in some amber takes over, in others it dies out. Then a new batch starts.' },
       level: 'Upper-division',
@@ -1171,6 +1179,13 @@
           done: function () { return s.q2; },
           win: 'More food made the swings wilder, not safer: the prey boom, get eaten down and nearly vanish.' }
       ],
+      bet: {
+        options: ['Good and bad weather', 'Hunters chase, then starve', 'Pure luck each year'],
+        right: 1,
+        miss: 'Many blame weather or luck. Here nothing outside changes: hunters eat the prey down, then starve, and the prey bounce back.',
+        after: 1
+      },
+      notYet: 'Real food webs link thousands of kinds, yet many are steadier than this pair. Why that is still puzzles ecologists.',
       level: 'Upper-division',
       law: 'x′ = rx − axy,  y′ = eaxy − my',
       text: 'Predators eat prey, the prey run short, the predators starve, the prey recover. Pick a model and watch the meadow and the floating phase portrait. With limits on food the cycle dies away or grows. With three levels it turns chaotic. Count single animals, and a deep dip can end in extinction.',
@@ -1954,6 +1969,13 @@
           done: function () { return s.mode === 'quasi' && pop[0] === 0 && s.mu < 0.6 * s.thE && s.dwell > 25; },
           win: 'Once lost, it stays lost. Careful copying can keep a message, but it cannot rebuild one.' }
       ],
+      bet: {
+        options: ['As many as you like', 'Not even one', 'One or two per copy'],
+        right: 2,
+        miss: 'Many expect copying must be perfect, or can be endlessly sloppy. A message survives a mistake or two per copy, no more.',
+        after: 1
+      },
+      notYet: 'A copier must be long to copy well, but must copy well to stay long. How early life escaped that trap is still debated.',
       level: 'Graduate',
       law: 'σ·(1 − μ)^L > 1  ⇒  L < ln σ / μ',
       text: 'Each strand is a molecule that gets copied. Mint strands carry the master sequence, which is copied fastest; every copying error shades a strand towards coral. Raise the error rate and the master share falls. Past a sharp threshold the message melts into noise. In this model, that caps a genome\'s length.',

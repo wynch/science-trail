@@ -195,7 +195,7 @@
       n: 5,
       title: 'Momentum',
       tagline: 'What a crash keeps',
-      hook: 'A small cart hits a big one. Does it bounce back or push through?',
+      hook: 'A small cart hits a big, springy one. Does it bounce back?',
       quest: [
         { ask: 'Make the amber cart keep rolling forward after the crash.',
           done: function () { return latch.r > 0.05; },
@@ -204,6 +204,12 @@
           done: function () { return latch.r < -0.5; },
           win: 'A heavy, springy cart throws the small one back. Yet the two bars together always reach the same white mark.' }
       ],
+      bet: {
+        options: ['Yes, it bounces back', 'No, it pushes through', 'Both carts stop dead'],
+        right: 0,
+        miss: 'Many expect the moving cart to shove the big one along and keep going. A heavy, springy cart throws it back instead.'
+      },
+      notYet: 'Real balls bounce less the harder they hit. Here a cart keeps the same bounciness at every speed.',
       explore: {
         title: 'Crashes',
         text: 'Watch the two arrows. In the crash the amber cart hands some of its motion to the blue cart, yet the two bars together always reach the same mark. A heavy, bouncy blue cart throws the amber one back. A light one lets it through.'
@@ -580,9 +586,16 @@
           done: function () { return latch.esc; },
           win: 'Above about 1.4 times the circle speed, the star can never pull it back. It is free.' }
       ],
+      bet: {
+        options: ['Just over circle speed', '1.4 times circle speed', 'Twice circle speed'],
+        right: 1,
+        miss: 'Many guess it needs double the speed. Already at about 1.4 times the circle speed, the star can never pull it back.'
+      },
+      notYet: 'Here every oval closes on itself. Mercury’s real orbit slowly turns, and a sliver of that turning defies Newton’s gravity.',
+      notYetAt: 22,
       level: 'First-year university',
       law: 'F = G·M·m / r²',
-      text: 'The star pulls the planet inward (coral arrow) while the planet keeps moving sideways (mint arrow). The shaded wedges each take the same time, and each has the same area. Launch slower and the planet dips close; launch faster and it swings wide or leaves for good.',
+      text: 'The star pulls the planet inward (violet arrow) while the planet keeps moving sideways (mint arrow). The shaded wedges each take the same time, and each has the same area. Launch slower and the planet dips close; launch faster and it swings wide or leaves for good.',
       controls: controls,
       build: function (g) {
         var post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.6, 8), PW.mat(C.steel, { opacity: 0.5 }));
@@ -662,9 +675,9 @@
         plane.add(planet);
         this.anchors = { star: star, planet: planet, nearest: nearMark };   // voyage: what travels on
         this.voyageStands = [post];                          // in space the star needs no post
-        arrG = PW.arrow(C.coral);
+        arrG = PW.arrow(C.violet);   // gravity is violet on every island
         arrV = PW.arrow(C.mint);
-        lblG = PW.label('gravity', { h: 0.22, color: PW.css(C.coral) });
+        lblG = PW.label('gravity', { h: 0.22, color: PW.css(C.violet) });
         lblV = PW.label('velocity', { h: 0.22, color: PW.css(C.mint) });
         plane.add(arrG, arrV, lblG, lblV);
 
@@ -1010,6 +1023,13 @@
           done: function () { return m.view === 'two' && m.nPegs === 0; },
           win: 'With the balls almost together, both ripples arrive nearly in step everywhere. Crest never meets dip, so nothing cancels.' }
       ],
+      bet: {
+        options: ['The ripples die out there', 'Nothing reaches those spots', 'A crest meets a dip'],
+        right: 2,
+        miss: 'Many think the ripples fade or never reach those spots. Both arrive there, but one’s crest meets the other’s dip, and they cancel.',
+        after: 1
+      },
+      notYet: 'Real ripples are choosy: tiny ones and long ones travel at different speeds. Here every ripple keeps the same pace.',
       level: 'First-year university',
       law: 'v = f·λ',
       text: 'Two bobbing balls send out rings. Where crest meets crest the water heaves; where crest meets trough it stays calm. The mint pegs mark where theory puts the calm water. Shift the phase to slide them, or switch to a wave meeting its own reflection.',
@@ -1322,6 +1342,14 @@
           done: function (p) { return !!p && (p.T / 300) / (p.vol / 100) >= 6 && psm / P0 >= 5.7; },
           win: 'Harder hits and more hits multiply. Heating and squeezing together push far more than either alone.' }
       ],
+      bet: {
+        options: ['The particles swell up', 'More and harder hits', 'The gas gets heavier'],
+        right: 1,
+        miss: 'Many picture the particles swelling or the gas gaining weight. Nothing grows: the particles hit the walls harder, or more often.',
+        after: 1
+      },
+      notYet: 'These particles never stick to each other, so this gas could never turn into a liquid, however cold it gets.',
+      notYetAt: 33,
       level: 'First-year university',
       law: 'P·V = N·k·T',
       text: 'Each dot is a gas particle. Heat the gas and the particles fly faster and hit the walls harder. Push the piston in and they hit more often. Both raise the pressure. The graph sorts the particles by speed and compares them with the Maxwell–Boltzmann curve.',

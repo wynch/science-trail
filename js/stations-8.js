@@ -456,7 +456,7 @@
       n: 29,
       title: 'Making the elements',
       tagline: 'Why iron sits on top',
-      hook: "Which atom's core is the hardest to pull apart?",
+      hook: "Which atom's core holds each of its pieces the tightest?",
       quest: [
         { ask: 'Slide Protons and Neutrons to find the tallest column on the ridge.',
           done: function () { return !s.pr && s.dec !== 1 && Math.max(s.bf, s.bm === s.bm ? s.bm : 0) >= 8.75; },
@@ -465,6 +465,14 @@
           done: function () { return !s.pr && s.dec === 1; },
           win: 'Too many neutrons, and one turns into a proton. The nucleus slides back toward the ridge.' }
       ],
+      bet: {
+        options: ['Heaviest, like uranium', 'Middle-sized, like iron', 'Lightest, like helium'],
+        right: 1,
+        miss: 'Many expect the biggest cores, packed with the most pieces, to hold tightest. The grip per piece peaks near iron, then weakens both ways.',
+        after: 1
+      },
+      notYet: 'A new core is only half an atom; nothing here says how its electrons settle around it.',
+      notYetAt: 30,
       explore: { start: { Z: 6, N: 6 } },
       level: 'Upper-division',
       law: 'B = [Z·m_H + N·mₙ − M]·c²',
@@ -989,6 +997,13 @@
           done: function () { return s.ne === 11; },
           win: 'The eleventh electron must start a new shell, far out and loosely held. A new row begins.' }
       ],
+      bet: {
+        options: ['The outer shell is full', 'The atom grows too big', 'The core pulls too weakly'],
+        right: 0,
+        miss: 'Many think the atom simply gets too big. A row ends when the shell is full; the next electron must start a new one.'
+      },
+      notYet: 'Nothing here says why two atoms with room in their shells join up and share electrons.',
+      notYetAt: 31,
       level: 'First-year university',
       law: 'E ≈ −13.6 eV · Z_eff² / n²',
       text: 'Each element has one more proton and one more electron than the last. Electrons fill the lowest free orbital, two per box with opposite spins. When a shell is full, the next electron starts a new one, far from the nucleus and easy to remove. That repeat is the periodic table.',
@@ -1462,6 +1477,14 @@
           done: function () { return s.flew && s.sg < 0; },
           win: 'Now the cloud leaves a gap in the middle. Nothing holds the protons, and they fly apart.' }
       ],
+      bet: {
+        options: ['It cannot, they repel', 'By sitting between them', 'By circling just one'],
+        right: 1,
+        miss: 'Many think the electron must belong to one proton, or cannot beat their push. Its cloud sits between them and pulls both in.',
+        after: 1
+      },
+      notYet: 'Two atoms always sit on a line; nothing here says why bigger molecules come out bent, flat or pyramid-shaped.',
+      notYetAt: 32,
       explore: { start: { R: 3.6 } },
       level: 'Upper-division',
       law: 'E± = −½ + 1/R − (J ± K)/(1 ± S)',

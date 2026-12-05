@@ -824,6 +824,14 @@
           done: function () { return s.view === 'melt' && s.qApart && s.theta > 0.3 && s.theta < 0.7 && s.avgT > 2; },
           win: 'It melts over just a few degrees, and cooling zips the strands back up. Nothing is broken.' }
       ],
+      bet: {
+        options: ['All along, evenly', 'The G–C pairs', 'Ends and A–T stretches'],
+        right: 2,
+        miss: 'Many expect DNA to open evenly, or at its G–C pairs. Ends and A–T stretches go first: A–T pairs hold more weakly.',
+        after: 1
+      },
+      notYet: 'Every cell in you carries the same DNA. So what decides which genes a cell reads, and when?',
+      notYetAt: 45,
       explore: { start: { view: 'melt', T: 50 } },
       level: 'Second-year university',
       law: 'ΔG = ΔH − TΔS;  2 bits per base pair',
@@ -1331,6 +1339,13 @@
           done: function () { return built && s.w < -15; },
           win: 'It runs in reverse: it burns its own fuel and pumps protons back out. One machine, both ways.' }
       ],
+      bet: {
+        options: ['A weaker proton push', 'Its parts wearing out', 'Too many protons rushing'],
+        right: 0,
+        miss: 'Many expect it to wear out or jam. It stops when the proton push just pays for the fuel; weaker still, it runs backward.'
+      },
+      notYet: 'This turbine never slips. But how can one molecule turn fuel into steady motion while water molecules batter it?',
+      notYetAt: 44,
       level: 'Upper-division',
       law: 'Δp = Δψ + (2.303RT/F)·ΔpH',
       text: 'Burning food pumps protons across a membrane. They flow back through a turbine, ATP synthase. Each proton turns the ring one notch, and every third of a turn the head makes one ATP. Weaken the gradient and the motor stalls. Weaken it more and it runs backward, burning ATP.',
@@ -1945,6 +1960,14 @@
           done: function () { return built && s.fuel === false && s.rt > 0.25; },
           win: 'No flashing, no drift. Shaking alone gets nowhere: a motor needs fuel as well as a lopsided track.' }
       ],
+      bet: {
+        options: ['The faintest tug', 'A firm, steady pull', 'Nothing: it never stops'],
+        right: 1,
+        miss: 'Many expect so tiny a motor to quit at a tug, or never. It holds until near 7 on the dial, then stalls.',
+        after: 1
+      },
+      notYet: 'A walker would need about two weeks to cross a metre of nerve. So how do nerves send messages in a blink?',
+      notYetAt: 47,
       explore: { title: 'A molecule that walks' },
       level: 'Upper-division',
       law: 'dx = (F/γ)·dt + √(2D·dt)·ξ,  D = k_BT/γ',

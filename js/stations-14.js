@@ -730,6 +730,14 @@
           done: function () { return st.circuit === 'clock' && st.perN >= 1; },
           win: 'Three genes in a ring never settle. Each shuts off the next, so they tick like a clock.' }
       ],
+      bet: {
+        options: ['Yes, it stays switched', 'No, it springs back', 'It keeps flipping'],
+        right: 0,
+        miss: 'Many expect the cell to bounce back once the zap ends. Two genes that shut each other off hold the new state instead.',
+        after: 1
+      },
+      notYet: 'Here one cell runs its circuit alone. How do cells side by side end up different, making spots and stripes?',
+      notYetAt: 46,
       explore: { title: 'Switches made of genes' },
       level: 'Upper-division',
       law: 'du/dt = α/(1 + vⁿ) − u',
@@ -1298,6 +1306,14 @@
           done: function () { var lm = measured(); return st.gamma >= 400 && st.max - st.min > 0.5 && lm === lm && lm < 0.72; },
           win: 'A bigger sheet grows more spots, not bigger ones. The chemistry sets how far apart they sit.' }
       ],
+      bet: {
+        options: ['Only in living things', 'No, they need a plan', 'Yes, from tiny jiggles'],
+        right: 2,
+        miss: 'Many think a pattern needs a plan, a mould or life itself. Here two chemicals grow ripples alone once the fuel spreads fast enough.',
+        after: 1
+      },
+      notYet: 'This chemistry shows how stripes can form. It cannot say why a zebra ended up with them at all.',
+      notYetAt: 48,
       explore: { start: { d: 4 } },
       level: 'Upper-division',
       law: 'u_t = ∇²u + γ(a − u + u²v)',
@@ -1870,6 +1886,13 @@
           done: function () { return st.qFast; },
           win: 'A thicker fibre carries the signal faster. That is why a squid\'s escape nerve is a giant.' }
       ],
+      bet: {
+        options: ['Bigger zap, bigger signal', 'Only past a threshold', 'Any zap sends some'],
+        right: 1,
+        miss: 'Many expect a bigger zap to send a bigger signal. Below a threshold nothing runs; above it the signal is always full size.',
+        after: 1
+      },
+      notYet: 'Our fibre is bare. Real nerves wrapped in a fatty coat send signals many times faster, by a trick this model leaves out.',
       explore: { title: 'How a nerve fires', start: { pulse: 5 } },
       level: 'Upper-division',
       law: 'I_Na = g_Na·m³h·(V − E_Na),  I_K = g_K·n⁴·(V − E_K)',

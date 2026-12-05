@@ -160,6 +160,13 @@
           done: function () { return latch.win === 'speeding' && latch.vs >= 2.95; },
           win: 'However fast the steady cart is, a cart that keeps gaining speed overtakes it, given enough track.' }
       ],
+      bet: {
+        options: ['The speeding one, eventually', 'The steady one, always'],
+        right: 0,
+        miss: 'Many think a fast steady start keeps the lead. A cart that keeps gaining speed catches up and passes, given enough track.'
+      },
+      notYet: 'The near cart just speeds up by itself here. What actually makes something gain speed?',
+      notYetAt: 2,
       level: 'School',
       law: 'x = v₀·t + ½·a·t²',
       text: 'The far cart keeps one speed, so its posts land the same distance apart. The near cart gains speed each second, so its gaps grow. Both drop a post every half second. Give the near cart a start speed and watch the graph: a straight line against a parabola.',
@@ -521,6 +528,12 @@
           done: function () { return latch.heavy; },
           win: 'A heavier block presses harder on the table, so friction grips it harder. It takes a bigger push to start.' }
       ],
+      bet: {
+        options: ['Any push at all', 'As hard as its weight', 'More than friction’s grip'],
+        right: 2,
+        miss: 'Many expect any push to work, or one as big as its weight. It moves once the push beats friction, far below its weight.'
+      },
+      notYet: 'Real things are harder to start than to keep sliding. This table grips a moving block just as hard as a still one.',
       explore: {
         start: { push: 0 },   // open with the block at rest: the hook asks what it takes to start it
         text: 'Push the block and friction pushes back. Until your push beats friction, nothing moves. After that the block speeds up, and a heavy block gains speed more slowly. The arrows show every force to one scale.'
@@ -940,6 +953,14 @@
           done: function (p) { return !!p && p.g < 2 && latch.last > 12; },
           win: 'On the Moon the same throw goes six times as far. An astronaut hit golf balls there in 1971.' }
       ],
+      bet: {
+        options: ['Aim low and flat', 'Halfway up', 'Aim high and steep'],
+        right: 1,
+        miss: 'Many expect a steep or a flat shot to win. Steep goes mostly up, flat lands early; halfway between goes farthest.',
+        after: 1
+      },
+      notYet: 'Throw fast enough and a ball would fall around the whole Earth and never land. This flat ground cannot show that.',
+      notYetAt: 6,
       explore: {
         start: { angle: 20 },   // 45° is the answer to the hook: open with a flat shot instead
         text: 'The ball keeps its sideways speed. Gravity only pulls it down, a bit faster each moment. Together they draw a curve. A shot aimed halfway between flat and steep lands farthest. With weaker gravity the same throw flies much farther.'
@@ -1044,10 +1065,10 @@
         vyLabel = PW.label('vy', { h: 0.24, color: '#ff6b5e' });
         [vxArrow, vyArrow, vxLabel, vyLabel].forEach(function (x) { x.visible = false; g.add(x); });
 
-        gLabel = PW.label('g = 9.8 m/s²', { h: 0.32, color: '#6ee7b7' });
+        gLabel = PW.label('g = 9.8 m/s²', { h: 0.32, color: PW.css(C.violet) });
         gLabel.position.set(0, 0.45, 2.6);
         g.add(gLabel);
-        gArrow = PW.arrow(C.mint);
+        gArrow = PW.arrow(C.violet);   // gravity is violet on every island
         g.add(gArrow);
 
         // Still frame: the ideal 45° arc at 8 m/s.
@@ -1294,6 +1315,13 @@
           done: function () { return s.vbot > 0 && s.vbot < 3; },
           win: 'A low start has little height to spend, so little speed. Going up, the speed turns back into height.' }
       ],
+      bet: {
+        options: ['From height, back to height', 'From a push; it fades'],
+        right: 0,
+        miss: 'Many think a swing runs on a push that wears off. Here nobody pushes: falling gives speed, climbing turns it back into height.'
+      },
+      notYet: 'A swing never climbs higher than where it started. A tiny particle can sometimes slip through a hill it cannot climb.',
+      notYetAt: 23,
       level: 'First-year university',
       law: '½·m·v² + m·g·h = constant',
       text: 'At the top of the swing the bob is high and slow. At the bottom it is low and fast. Height energy and moving energy trade places, and the total stays the same until air drag turns some into heat. Big swings take a little longer than small ones.',

@@ -411,6 +411,14 @@
           done: function () { return lastQ !== null && lastGap > 0 && Math.abs(K * lastQ / (lastGap * lastGap)) >= 20; },
           win: 'Halve the gap and the force grows four times. Close charges push and pull far harder.' }
       ],
+      bet: {
+        options: ['Same kind push apart', 'Same kind pull together', 'Close ones always pull'],
+        right: 0,
+        miss: 'Many guess that alike things attract. Two charges of the same kind push apart; a plus and a minus pull together.',
+        after: 1
+      },
+      notYet: 'Here the charges feel each other at once. Shake one, and how long before the other notices?',
+      notYetAt: 19,
       level: 'First-year university',
       law: 'F = k·q₁·q₂ / r²',
       text: 'Like charges push apart; unlike charges pull together. The small arrows show which way a positive speck gets pushed, and the glowing specks follow them. Field lines trace the same push from plus to minus. Bring the charges closer: the force grows fast.',
@@ -824,6 +832,14 @@
           },
           win: 'Window glass traps light beyond about 42 degrees. Fibre-optic cables keep light inside the same way.' }
       ],
+      bet: {
+        options: ['No, glass is see-through', 'Only in dark glass', 'Yes, hitting at a slant'],
+        right: 2,
+        miss: 'Many think clear glass always lets light out. From inside, light hitting the surface at a slant cannot escape; all of it bounces back.',
+        after: 1
+      },
+      notYet: 'The ray bends because light is slower in glass. But what is light, that it can slow down at all?',
+      notYetAt: 19,
       level: 'First-year university',
       law: 'n₁·sin θ₁ = n₂·sin θ₂',
       text: 'A ray of light hits glass. Light moves slower in glass, so the ray bends toward the dashed line. Start inside the glass and raise the angle: past the critical angle all of it bounces back. Pick p polarisation and find the angle where the reflection vanishes.',
@@ -1201,6 +1217,14 @@
           done: function () { return lastOnce === true && done && tauR > 0 && tauR < 0.5 * tHome; },
           win: 'Near light speed the traveller ages less than half as much. Fast particles really do live longer this way.' }
       ],
+      bet: {
+        options: ['No, both clocks agree', 'Yes, it is behind', 'No, it runs ahead'],
+        right: 1,
+        miss: 'Many think a good clock keeps the same time anywhere. The clock that travelled fast comes home showing less time.',
+        after: 1
+      },
+      notYet: 'From the traveller’s seat, the home clock is the one moving. So why is the traveller the one who ages less?',
+      notYetAt: 21,
       explore: { title: 'Fast clocks' },
       level: 'First-year university',
       law: 'γ = 1 / √(1 − v²/c²)',
@@ -1606,6 +1630,14 @@
           done: function () { return lastMode === TWO && lastGap !== null && lastGap < 0.35 && landed >= 200; },
           win: 'The stripes come back, wider apart. Unwatched, each particle spreads through both slits like a wave.' }
       ],
+      bet: {
+        options: ['Nothing changes', 'The stripes get sharper', 'The stripes disappear'],
+        right: 2,
+        miss: 'Many expect that just looking changes nothing. Finding out which slit each dot took wipes the stripes out.',
+        after: 1
+      },
+      notYet: 'Each dot lands at one spot, yet its wave passed both slits. What rule tells that wave how to move?',
+      notYetAt: 23,
       explore: {
         title: 'Particles or waves?',
         text: 'The particles land one by one, yet the dots build stripes: each particle goes through both slits as a wave and overlaps itself. Switch on the watcher to see which slit it takes, and the stripes fade. Closer slits spread the stripes.'

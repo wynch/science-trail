@@ -59,7 +59,7 @@
     [37, 38, ['bead', 'endBall'], ['dial', 'clamp'], ['needle', 'block'], ['ring', 'coil']],
     // Part 6, Life
     [38, 39, ['endBall', 'headDot'], ['block', 'aggBar'], ['coil', 'water']],
-    [39, 40, ['water', 'board'], ['headDot', 'hDot'], ['aggBar', 'tempBar']],
+    [39, 40, ['tailDot', 'hDot'], ['headDot', 'pDot'], ['water', 'board']],   // like stays like: the water-avoiding tail becomes the H bead, the head the P bead
     [40, 41, ['hDot', 'enzymeDot'], ['tempBar', 'rateBar'], ['board', 'feedPipe']],
     [41, 42, ['enzymeDot', 'thermoBulb'], ['rateBar', 'thermoColumn'], ['enzymeDot', 'polymerase'], ['enzymeDot', 'rnaPolymerase'], ['enzymeDot', 'ribosome']],
     [42, 43, ['thermoBulb', 'headLobe'], ['thermoColumn', 'pump'], ['polymerase', 'headLobe'], ['rnaPolymerase', 'headLobe'], ['ribosome', 'headLobe'], ['tRna', 'pump']],

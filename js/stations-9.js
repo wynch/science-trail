@@ -650,6 +650,13 @@
           done: function () { return st.key === 'CO2' && st.res < 3e-3 && st.iter > 30; },
           win: "Carbon dioxide's middle atom has no spare pairs, so its two bonds sit opposite: a straight line." }
       ],
+      bet: {
+        options: ['Its two hydrogens pull together', 'Oxygen is heavier than carbon', 'Spare electron pairs push'],
+        right: 2,
+        miss: "Many think the atoms themselves, by weight or pull, set the bend. Oxygen's two spare electron pairs push its bonds aside; carbon has none."
+      },
+      notYet: 'Nothing here says why separate molecules stick to each other at all, so that a gas can turn to liquid.',
+      notYetAt: 33,
       explore: { title: 'Shapes of molecules' },
       level: 'Second-year university',
       law: 'ν̃ = (1/2πc)·√(k/μ)',
@@ -1180,6 +1187,14 @@
           done: function () { return st.xtal < 0.03 && st.Tk > 0.45; },
           win: 'Hot atoms move too fast to stay stuck. The solid melts, and then the drops boil away.' }
       ],
+      bet: {
+        options: ['Pull wins once they slow', 'Cold makes them sticky', 'The cold squeezes them'],
+        right: 0,
+        miss: 'Many think cold adds stickiness or squeezes atoms. The weak pull is there at every heat; slow atoms just cannot break free of it.',
+        after: 1
+      },
+      notYet: 'These atoms all pull alike; nothing here says why oily things avoid water and gather together.',
+      notYetAt: 39,
       explore: { title: 'Gas, liquid, solid' },
       level: 'Upper-division',
       law: 'U = 4ε[(σ/r)¹² − (σ/r)⁶]',

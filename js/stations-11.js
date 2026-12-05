@@ -791,6 +791,10 @@
           done: function () { return s.m.torsion === 'ethene' && !s.mirror && s.E > 200; },
           win: 'A double bond is locked: twisting breaks one of its two bonds, at over ten times the cost.' }
       ],
+      bet: { options: ['The stiff one is heavier', 'The stiff one is longer', 'It has a double bond'], right: 2,
+        miss: 'Many expect size or weight to decide. Small ethene is the stiff one: twisting it means breaking one of its two bonds.' },
+      notYet: 'Link thousands of carbons into one long chain and it behaves like a spring. Nothing here says why.',
+      notYetAt: 38,
       level: 'Second-year university',
       law: 'spⁿ hybrids: cos θ = −1/n',
       text: 'Carbon makes four bonds. Round a single bond the ends turn freely, and the molecule settles into its lowest shapes. A double bond is locked: turning it would break the π bond. A ring can share its π electrons. Four different groups on one carbon give two mirror-image molecules that never fit over each other.',
@@ -1399,6 +1403,10 @@
           done: function () { return s.f >= 1 && s.T >= 450 && s.cnt > 100; },
           win: 'A hot chain wriggles harder and pulls back more. A stretched rubber band really does shrink when you warm it.' }
       ],
+      bet: { options: ['Wriggling chains tangle up', 'Stretched bonds spring back'], right: 0,
+        miss: 'Many think the bonds stretch like tiny springs. They barely change; the chain pulls back because its wriggling keeps tangling it up again.', after: 1 },
+      notYet: 'Every bead in this chain is alike, so it stays a loose tangle; a protein chain folds into one tidy shape instead. Why?',
+      notYetAt: 40,
       explore: { title: 'The rubber band chain',
         text: 'A long chain molecule is a random walk. Pull its end and it straightens, but a straighter chain has fewer shapes to choose from, so it pulls back. The tension comes from disorder, not from stretched bonds. Heat the chain and it pulls harder.' },
       level: 'Upper-division',

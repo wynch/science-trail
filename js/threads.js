@@ -24,7 +24,7 @@
     { id: 'info',      name: 'Information',               color: 0xf472b6 }
   ];
 
-  // Invariants: from < to, both in 1..50; theme is a PW.themes id; why is one sentence of at most 22 words; no repeated (from, to) pair; every island has 2 to 11 threads (chemistry and Life, 29–50, at least 3); sorted by from, then to.
+  // Invariants: from < to, both in 1..50; theme is a PW.themes id; why is one sentence of at most 22 words; no repeated (from, to) pair; every island has 2 to 14 threads (chemistry and Life, 29–50, at least 3); sorted by from, then to.
   // Expert layer: every thread has a kind, one of 'same mathematics' (one equation or structure on both islands), 'limit' (one is a limiting case of the other),
   // 'builds on' (the later island uses the earlier result), 'analogy' (alike in form, different in mechanism) or 'contrast' (the point is the difference).
   // About half also carry eq: the mapping as one line of TeX, String.raw, no delimiters (the engine adds them); it must agree with both Theory tabs.
@@ -62,12 +62,18 @@
       why: 'Kinetic energy minus potential energy, summed over the whole trip, is the action that picks out the real path.' },
     { from: 4, to: 14, theme: 'energy', kind: 'contrast',
       why: "One pendulum's energy fixes its whole motion; hang a second arm below and energy alone no longer can." },
+    { from: 4, to: 15, theme: 'energy', kind: 'builds on',
+      why: 'A gently swinging pendulum is one oscillator; join several with springs and they trade energy through a few fixed patterns.' },
     { from: 4, to: 17, theme: 'energy', kind: 'builds on',
       why: "Bernoulli's law is energy conservation along a streamline: where the air gains speed, its pressure drops.",
       eq: String.raw`\tfrac12 m v^2 + mgh = \text{const} \;\leftrightarrow\; \tfrac12\rho v^2 + p = \text{const}` },
     { from: 4, to: 23, theme: 'energy', kind: 'contrast',
       why: 'A pendulum never climbs higher than its energy allows; a quantum wave leaks through a wall taller than its energy.',
       eq: String.raw`E < V_0:\quad T_{\text{classical}} = 0 \quad\text{vs}\quad T \sim e^{-2\kappa w} > 0` },
+    { from: 4, to: 31, theme: 'energy', kind: 'analogy',
+      why: "Near its lowest point the bond's energy curve is a bowl: the two atoms swing about it like a small pendulum." },
+    { from: 4, to: 32, theme: 'energy', kind: 'analogy',
+      why: 'Each vibration of a molecule trades motion for stored energy and back, like a pendulum, at a pitch set by the bond.' },
     { from: 4, to: 34, theme: 'energy', kind: 'analogy',
       why: 'With drag, the pendulum settles at its lowest height; at fixed temperature and pressure a mixture settles at its lowest Gibbs energy.' },
     { from: 4, to: 36, theme: 'energy', kind: 'builds on',
@@ -116,6 +122,8 @@
       why: 'Two close frequencies make beats; a whole band of them makes one short pulse, and a shorter pulse needs a wider band.' },
     { from: 7, to: 28, theme: 'waves', kind: 'builds on',
       why: "Light's wavelength stretches with the space it crosses, so its redshift tells how much the universe has grown since." },
+    { from: 7, to: 46, theme: 'waves', kind: 'contrast',
+      why: 'Turing spots keep a fixed spacing, like a wavelength, yet they grow from reaction and spreading, not from ripples adding up.' },
     { from: 7, to: 47, theme: 'waves', kind: 'contrast',
       why: 'On a string any pulse shape travels at the wave speed; a nerve fibre allows one spike shape and one speed.',
       eq: String.raw`y = f(x - vt),\ \text{any } f \quad\text{vs}\quad V(x - \theta t),\ \theta = \sqrt{Ka/2R_i}` },
@@ -243,6 +251,8 @@
     { from: 18, to: 33, theme: 'many', kind: 'same mathematics',
       why: 'Like the magnet below T_c, a fluid cooled below its critical temperature must take sides: it splits into liquid and vapour.',
       eq: String.raw`m \sim (T_c - T)^\beta \;\leftrightarrow\; \rho_{\text{liq}} - \rho_{\text{gas}} \sim (T_c - T)^\beta` },
+    { from: 18, to: 34, theme: 'many', kind: 'same mathematics',
+      why: 'Boltzmann weights again: the share of molecules on each side follows its energy against temperature, as spins up and down did.' },
     { from: 18, to: 38, theme: 'many', kind: 'same mathematics',
       why: 'A pulled chain segment is like a spin in a field: Boltzmann weights over its directions give the mean alignment.',
       eq: String.raw`m = \tanh(h/k_BT) \;\leftrightarrow\; \langle x\rangle/Nb = \coth a - 1/a,\ \ a = fb/k_BT` },
@@ -359,6 +369,8 @@
 
     { from: 35, to: 37, theme: 'energy', kind: 'builds on',
       why: "Barrier height against RT decides the pace: ethane's 12 kJ/mol lets it spin, ethene's 270 kJ/mol locks it." },
+    { from: 35, to: 40, theme: 'energy', kind: 'builds on',
+      why: 'Folding is a walk over a landscape of many barriers; each hop obeys the same barrier-against-temperature rule as a reaction.' },
     { from: 35, to: 41, theme: 'energy', kind: 'builds on',
       why: "An enzyme's pocket fits the transition state, lowers the barrier by ΔΔG‡ and speeds the reaction by e^(ΔΔG‡/RT), both ways alike." },
     { from: 35, to: 44, theme: 'energy', kind: 'builds on',
@@ -391,6 +403,9 @@
       why: 'Entropy acts as a force again: tails leave water because the water around them loses arrangements, not because bonds break.' },
     { from: 38, to: 40, theme: 'many', kind: 'builds on',
       why: 'With sticky beads the random-walk chain becomes a protein: entropy keeps it open when hot, contact energy folds it when cold.' },
+    { from: 38, to: 44, theme: 'many', kind: 'same mathematics',
+      why: "A motor's free wandering is the chain's random walk in time: distance grows as the square root of the number of steps.",
+      eq: String.raw`\langle R^2\rangle = Nb^2 \;\leftrightarrow\; \langle x^2\rangle = 2Dt` },
     { from: 38, to: 48, theme: 'many', kind: 'analogy',
       why: "Genetic drift is a random walk: the share of a variant takes chance steps with no preferred direction, like a chain's segments.",
       eq: String.raw`\langle R^2\rangle = Nb^2 \;\leftrightarrow\; \operatorname{Var}(p_t) \approx t\,p(1-p)/N \;\; (t \ll N)` },

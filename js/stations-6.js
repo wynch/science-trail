@@ -285,6 +285,14 @@
           done: function (p) { return !!p && !!p.twin && Math.abs(s.beta) <= 0.1; },
           win: 'Only a traveller who barely moves keeps home time. Any real trip brings you back younger.' }
       ],
+      bet: {
+        options: ['No, the same age', 'Yes, younger', 'No, older'],
+        right: 1,
+        miss: 'Many expect both twins to age the same. The traveller\'s clock ticks fewer times, so the traveller comes home younger.',
+        after: 1
+      },
+      notYet: 'Clocks run slow near heavy things too, even standing still. This flat map has no gravity, so it cannot say why.',
+      notYetAt: 22,
       explore: { title: 'Moving clocks', start: { twin: true },
         text: 'The board is a map: place across, time up. The white line is the twin who stays home; the coral line is the twin who flies out and back. Count the ticks: the traveller\'s clock shows fewer. The faster the trip, the fewer ticks.' },
       build: function (g) {
@@ -817,6 +825,13 @@
           done: function () { return survived() && cls.kind === 'bound' && cls.rp < 8; },
           win: 'It can skim very close and still swing back out. Keep slowing it and, below one speed, it is gone for good.' }
       ],
+      bet: {
+        options: ['Just above its edge', 'Well outside its edge'],
+        right: 1,
+        miss: 'Many expect a fast planet can circle just above the edge. No circle lasts inside the coral ring, three times farther out.'
+      },
+      notYet: 'Here gravity bends space round one black hole. What does it do to the whole universe, full of matter everywhere?',
+      notYetAt: 28,
       explore: { title: 'Black hole', start: { kind: 'planet', L: 3.6, r0: 20 } },
       build: function (g) {
         var i, j, r, a, arr = [], posts = [];
@@ -1300,6 +1315,14 @@
           done: function () { return !s.harm && s.pot === 'barrier' && s.E <= 10 && s.lastT > 0.01; },
           win: 'Even with a third of the energy the wall asks for, a little still gets through. A ball never could.' }
       ],
+      bet: {
+        options: ['Yes, some leaks through', 'No, it always bounces'],
+        right: 0,
+        miss: 'Many expect it to bounce back every time, like a ball. Part of its wave leaks through, more for a thin wall.',
+        after: 1
+      },
+      notYet: 'Shut inside an atom, an electron wave cannot run off. What steady shapes does it settle into?',
+      notYetAt: 24,
       explore: { title: 'Walking through walls' },
       build: function (g) {
         var j, k;
@@ -1727,6 +1750,14 @@
           done: function () { return s.o.n - s.o.l > 1 && s.cut >= 0.9; },
           win: 'Inside the ball sits a smaller ball, with an empty gap between. The electron is almost never found in that gap.' }
       ],
+      bet: {
+        options: ['A tiny dot circling', 'One cloud, one shape', 'Clouds of many shapes'],
+        right: 2,
+        miss: 'Many picture a tiny dot circling like a planet. It is a cloud instead, and its shape depends on its state: balls, dumbbells, rings.',
+        after: 1
+      },
+      notYet: 'This atom has one electron. Give it many, and why do they not all crowd into the smallest cloud?',
+      notYetAt: 30,
       build: function (g) {
         var i;
         // Plinth, a faint z axis through the nucleus, the nucleus itself.
