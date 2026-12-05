@@ -350,6 +350,38 @@ body.is-overview .card { display: none; }
 .bet.right .bet-label { color: var(--stamp); }
 .bet.wrong { border-color: var(--level); }
 .bet.pop { animation: quest-pop 0.9s ease-out; }
+.recall { border-color: var(--focus); }
+.partnote { position: relative; padding-right: 36px; }
+.partnote .btn { margin-top: 6px; }
+.quiz-from { display: block; font-size: 12px; color: var(--muted); }
+.quiz-q { margin: 2px 0 8px !important; font-weight: 600; }
+.quiz-skip { margin-top: 6px; padding: 4px 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.quiz-verdict { font-weight: 600; }
+.quiz.right .quiz-verdict { color: var(--stamp); }
+.quiz-ans { font-size: 14px !important; }
+.quiz-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.map-views { flex: 0 0 auto; }
+.log-list { padding-left: 14px; padding-right: 14px; }
+.log-sum { margin: 4px 4px 0; font-size: 13px; font-weight: 500; color: var(--stamp); }
+.log-empty { margin: 10px 4px; font-size: 14px; color: var(--muted); }
+.log-check .quiz { margin: 0 4px 12px; padding: 8px 10px 10px; border: 1px solid var(--panel-line); border-radius: 10px; }
+.log-check .quiz p { margin: 0; font-size: 14px; }
+.log-row { margin: 0 0 10px; }
+.log-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 6px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.log-head:hover { background: var(--btn); }
+.log-title { font-weight: 600; font-size: 14px; }
+.log-head .map-n { background: var(--btn); color: var(--text); border: 1px solid var(--panel-line); }
+.map.log-view .map-foot { display: none; }
+.log-row.unseen .log-title { font-weight: 400; color: var(--muted); }
+.log-row.unseen .map-n { background: transparent; color: var(--muted); border: 1px dashed var(--panel-line); }
+.log-found { margin: 2px 0 0 42px; padding: 0; list-style: none; font-size: 14px; line-height: 1.4; }
+.log-found li { position: relative; margin: 0 0 3px; }
+.log-found li::before { content: '✓'; position: absolute; left: -16px; color: var(--stamp); }
+.log-none, .log-open { margin: 2px 0 0 42px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.log-open { position: relative; }
+.log-open-mark { position: absolute; left: -16px; font-weight: 700; color: var(--level); }
+.log-open.met .log-open-mark { color: var(--stamp); }
+.log-open-at { display: block; color: var(--stamp); }
 .met-why { display: block; margin-top: 4px; font-size: 14px; }
 .open-go { margin-top: 6px; --c: var(--level); }
 .open-go-n { font-weight: 600; margin-right: 6px; }
@@ -736,6 +768,7 @@ kbd {
   <div class="bar-btns" id="bar-btns">
     <button class="btn" id="btn-about" type="button" aria-haspopup="dialog">About</button>
     <button class="btn" id="btn-map" type="button" aria-expanded="false" aria-controls="map">Map</button>
+    <button class="btn" id="btn-log" type="button" aria-expanded="false" aria-controls="map">Log</button>
     <button class="btn" id="btn-overview" type="button" aria-pressed="false">Overview</button>
     <button class="btn" id="btn-voyage" type="button" aria-pressed="false" title="Stay where you are: the islands come to you">Voyage</button>
     <select class="lang-pick" id="lang-pick" aria-label="Language">
@@ -761,6 +794,8 @@ kbd {
     <p class="hook" id="card-hook" hidden></p>
     <p class="tagline" id="card-tagline" hidden></p>
     <div id="card-body">
+      <div class="bet partnote" id="card-part" role="group" aria-label="Part finished" hidden></div>
+      <div class="bet recall" id="card-recall" role="group" aria-label="A question from an earlier island" hidden></div>
       <div class="bet" id="card-bet" role="group" aria-label="Your bet" hidden></div>
       <div class="quest" id="card-quest" role="group" aria-labelledby="quest-label" hidden>
         <span class="quest-label" id="quest-label">Quest</span>
@@ -784,6 +819,11 @@ kbd {
           <button class="btn small" id="btn-seed" type="button">New seed</button>
           <label class="ctl-toggle xfixed"><input type="checkbox" id="fixed-step"><span>Fixed step</span></label>
         </div>
+        <section class="mini" id="card-ghost" aria-live="polite" hidden>
+          <h2>The old model</h2>
+          <p id="card-ghost-text"></p>
+          <button class="lchip open-go" id="card-ghost-go" type="button" hidden></button>
+        </section>
         <section class="mini" id="card-saw" aria-live="polite" hidden>
           <h2>What you saw</h2>
           <p id="card-saw-text"></p>
@@ -847,11 +887,16 @@ kbd {
 <div class="scrim" id="map-scrim" hidden></div>
 <aside class="map" id="map" aria-label="Trail map">
   <div class="map-head">
-    <h2>Trail map</h2>
+    <h2 id="map-title">Trail map</h2>
+    <span class="seg map-views">
+      <button class="seg-btn" type="button" data-mapview="map" aria-pressed="true">Map</button>
+      <button class="seg-btn" type="button" data-mapview="log" aria-pressed="false">Log</button>
+    </span>
     <span class="map-stamps" id="map-stamps" hidden></span>
     <button class="btn small" id="btn-map-close" type="button">Close</button>
   </div>
   <div class="map-list" id="map-list"></div>
+  <div class="map-list log-list" id="log-list" hidden></div>
   <div class="map-foot" role="group" aria-labelledby="scenery-name">
     <span class="map-foot-name" id="scenery-name">Scenery</span>
     <span class="seg">

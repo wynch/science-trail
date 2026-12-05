@@ -964,6 +964,7 @@
     var T_CRIT = 0.5, T_TRIPLE = 0.4;
     var THX = 4.3, THY0 = 1.0, THK = 1.15;           // thermometer: x, height of T = 0, metres per unit of T*
     var NGX = 5.4, NGK = 0.38;                       // neighbour gauge: x, metres per neighbour
+    var IDEAL_NB = (N - 1) * Math.PI * RN2;          // ÷ area: mean neighbours within 1.5σ of points dropped at random (the ideal gas of island 8)
     var DX0 = 3.95, DX1 = 5.85, DY0 = 4.2, DY1 = 6.45;   // the pair-potential diagram
     var DR0 = 0.85, DR1 = 2.7, DU0 = -1.3, DU1 = 1.6;
 
@@ -988,7 +989,7 @@
       Tslide: 0.7, quench: false, clicks: 0, Tk: 0.7, P: 0, pe: 0, nbar: 0, xtal: 0, E0: 0, hasRef: false, drift: 0,
       moving: false, ymax: 4, b2T: -1, b2: 0, gas: '', phase: '', tick: 0
     };
-    var mesh, tFill, tMark, tLabel, nNeedle, topLabel, barMesh, barL, barR, barLabel;
+    var mesh, tFill, tMark, tLabel, nNeedle, topLabel, barMesh, barL, barR, barLabel, gMark, gLabel;
     var cols = [];
     var uX = new Float32Array(120), uY = new Float32Array(120);
 
@@ -1000,7 +1001,8 @@
       { key: 'gas', label: 'Read the units as', plain: 'Show the numbers for', lvl: 3, type: 'select', value: 'Ar', options: [
         { value: 'Ar', label: 'Argon' }, { value: 'Ne', label: 'Neon' }, { value: 'Kr', label: 'Krypton' },
         { value: 'Xe', label: 'Xenon' }, { value: 'CH4', label: 'Methane' }
-      ] }
+      ] },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
     ];
 
     // Forces, potential energy and virial Σ r·f from all pairs inside the cut-off, with periodic images.
@@ -1147,6 +1149,14 @@
       tMark.visible = !!p.thermo;
       if ((st.tick++ & 7) === 0) setText(tLabel, 'T* = ' + fmt(st.Tk, 2));       // the number is redrawn a few times a second, not every frame
       nNeedle.position.y = THY0 + clamp(st.nbar, 0, 6.3) * NGK;
+      // The old model's ghost: what atoms that never attract (and have no size) would read on this gauge at the present density.
+      var gOn = !!p.ghost;
+      gMark.visible = gOn; gLabel.visible = gOn;
+      if (gOn) {
+        var nId = IDEAL_NB / (S.Lx * S.Ly);
+        gMark.position.y = THY0 + clamp(nId, 0, 6.3) * NGK;
+        setText(gLabel, 'ideal gas ' + fmt(nId, 1));
+      }
       var len = 5 * s;
       barMesh.scale.x = len;
       barMesh.position.x = BX0 + W - len / 2;
@@ -1200,6 +1210,10 @@
       law: 'U = 4ε[(σ/r)¹² − (σ/r)⁶]',
       text: 'Each ball is an atom. Close up two atoms repel; a little further apart they attract. Cool the box and the atoms gather into drops, then lock into a crystal. Colour counts neighbours: blue is gas, green is liquid, amber is crystal. The graph shows how far apart neighbours sit.',
       controls: controls,
+      ghost: {
+        of: 8,
+        text: 'The pale dashed mark counts the neighbours of atoms that never pull, as in Heat. Hot and thin, the mint needle sits near it. Cooled, real atoms gather into drops and crystals, and the needle climbs far above.'
+      },
       build: function (g) {
         var i, z = 0.3;
         var dark = PW.mat(C.ink, { rough: 0.9 }), wood = PW.mat(C.slate, { rough: 0.75, emissive: 0.1 });
@@ -1305,6 +1319,21 @@
         }
         g.add(segments(ticks, C.steel, 0.8));
         tag(g, 'neighbours', NGX, THY0 + 6 * NGK + 0.36, z, 0.17, css(C.mint));
+        // The ghost of island 8 on the same gauge: a pale dashed mark, four dashes in one draw call, hidden until asked for.
+        var gq = [], gw = 0.11, gs = 0.07, gh = 0.02, gx;
+        for (i = 0; i < 4; i++) {
+          gx = -0.325 + i * (gw + gs);
+          gq.push(gx, -gh, 0, gx + gw, -gh, 0, gx + gw, gh, 0, gx, -gh, 0, gx + gw, gh, 0, gx, gh, 0);
+        }
+        var ggeo = new THREE.BufferGeometry();
+        ggeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(gq), 3));
+        gMark = new THREE.Mesh(ggeo, new THREE.MeshBasicMaterial({ color: C.paper, transparent: true, opacity: 0.8 }));
+        gMark.position.set(NGX, THY0, z + 0.09);
+        gMark.visible = false;
+        g.add(gMark);
+        gLabel = tag(g, 'ideal gas', NGX, THY0 - 0.3, z, 0.16, css(C.paper));
+        gLabel.material.opacity = 0.8;
+        gLabel.visible = false;
 
         // The same potential for the graph, on its own scale.
         for (i = 0; i < 120; i++) {
@@ -1472,7 +1501,7 @@
         hood: {
           model: String.raw`196 atoms in two dimensions, in a periodic box of aspect 9.2 : 5.8 and area \( N/\rho^* \). Pair energy \( U(r) = 4(r^{-12} - r^{-6}) - U(2.5) \) for \( r < 2.5\sigma \) and zero beyond: the energy is continuous at the cut and the force jumps there by \( 0.039\,\varepsilon/\sigma \). Below \( 0.7\sigma \) the distance is clamped as a guard; the wall there is 255 ε high and is not reached in normal use. Units: \( \sigma = \varepsilon = m = k_B = 1 \), time in \( \tau = \sigma\sqrt{m/\varepsilon} \).`,
           method: String.raw`Velocity Verlet with \( \Delta t = 0.005\,\tau \): 1,200 steps per second of screen time (6 τ), at most 40 per frame, over all 19,110 pairs with the minimum image. With the thermostat on, Berendsen weak coupling after every step: speeds are scaled by \( \sqrt{1 + (\Delta t/0.2\tau)(T_0/T - 1)} \), the factor under the root held between 0.5 and 2. This does not sample the canonical ensemble. Quench is one instant rescale to \( T^* = 0.15 \), which stays the target. A change of density rescales box and positions by at most \( 2\times10^{-4} \) per step. Start: a 14 × 14 staggered lattice with 10 % jitter, Gaussian velocities with zero total momentum, then 400 thermostatted steps.`,
-          observables: String.raw`\( T^* = 2K/(2N-2) \), the centre of mass being at rest. \( P^* = (K + \tfrac12\sum\mathbf r\cdot\mathbf f)/A \), no tail correction, as a 1 s running mean; the ideal-gas and \( B_2 \) values beside it use \( \rho T \) and a 1,500-point integral over the same cut potential. \( g(r) \): bins of \( 0.05\sigma \) out to \( 5\sigma \), a 1.5 s running mean. Temperature, energy per atom, neighbour count and crystal share are 0.4 s running means. A neighbour lies within \( 1.5\sigma \); a crystal atom has exactly 6 and \( |\psi_6| > 0.7 \). The phase word: solid above 45 % crystal atoms, gas below 1.5 neighbours, otherwise set by \( T^* \) against 0.5 and 0.4, fixed numbers from the literature.`,
+          observables: String.raw`\( T^* = 2K/(2N-2) \), the centre of mass being at rest. \( P^* = (K + \tfrac12\sum\mathbf r\cdot\mathbf f)/A \), no tail correction, as a 1 s running mean; the ideal-gas and \( B_2 \) values beside it use \( \rho T \) and a 1,500-point integral over the same cut potential. \( g(r) \): bins of \( 0.05\sigma \) out to \( 5\sigma \), a 1.5 s running mean. Temperature, energy per atom, neighbour count and crystal share are 0.4 s running means. A neighbour lies within \( 1.5\sigma \); a crystal atom has exactly 6 and \( |\psi_6| > 0.7 \). The phase word: solid above 45 % crystal atoms, gas below 1.5 neighbours, otherwise set by \( T^* \) against 0.5 and 0.4, fixed numbers from the literature. The old model's ghost is not simulated: the dashed mark stands at \( (N-1)\,\pi\,(1.5\sigma)^2/A = 1378.4/A \), about \( 7.03\,\rho^* \), the exact mean number of neighbours within \( 1.5\sigma \) for 196 points dropped at random in the present periodic box, whatever the temperature; it is drawn at 6.3 at most, like the needle, and has no smoothing.`,
           units: String.raw`For argon \( \sigma = 3.40 \) Å, \( \varepsilon/k_B = 120 \) K and \( \tau = 2.15 \) ps: one time step is 10.8 fs and one second of screen time 12.9 ps, a slow-down of \( 7.7\times10^{10} \). The box keeps its size on screen (9.2 m wide) and the atoms change size, so the magnification depends on density; the 5σ bar shows it. \( P^* \) is a surface pressure, in \( \varepsilon/\sigma^2 \). The gas menu only rescales the kelvin, nanometre and kJ/mol readings, with table values of ε and σ (neon 36 K, krypton 163 K, xenon 232 K, methane as one site 148 K). Typed values: \( T^* \) 0.02 to 5, \( \rho^* \) 0.02 to 0.9.`,
           limits: String.raw`Two dimensions have no true long-range positional order, and 196 atoms round every transition: "crystal" here is local six-fold order. The cut at \( 2.5\sigma \) shifts the critical temperature (near 0.46 with it, 0.52 without). Pair forces only: no three-body terms, which matter in real argon. Classical nuclei: wrong for neon and for anything light and cold. The thermostat damps the swings of the kinetic energy, so quantities read from fluctuations, such as a heat capacity, would come out wrong. With two phases in a small periodic box, the pressure includes the interface.`,
           open: String.raw`How two-dimensional solids melt. The theory of Kosterlitz, Thouless, Halperin, Nelson and Young predicts two continuous steps through a hexatic phase. For hard disks the liquid–hexatic step was found to be first order (Bernard and Krauth, 2011), and for softer repulsions it turns continuous (Kapfer and Krauth, 2015). Which path a given potential takes, and how attraction changes it, is still being mapped by simulation and by experiments on colloids.`,

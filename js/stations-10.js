@@ -608,6 +608,14 @@
       var c = (1 - ap) / (1 - am) * Math.exp(-root * t);
       return (ap - am * c) / (1 - c);
     }
+    // The old model's ghost: island 34's rule K = e^(−ΔG°/RT) for these two wells. The wells are alike, so ΔS° = 0 and
+    // ΔG° = −DROP at every temperature. No barrier enters. It is the same K as the hops' kf/kr from sceneRates
+    // (checked in node for both orders, 150 K to 1500 K in 5 K steps: largest relative gap 2.2e-16, rounding only;
+    // aEnd below then equals aEq and the long-time limit of lawFirst and lawSecond to 4.4e-16).
+    function kEq(T) { return Math.exp(DROP * 1000 / (R_GAS * T)); }
+    // Share of A at the end by that rule. First order, A ⇌ B: K = (1 − a)/a. Second order, in the hops' own terms
+    // (da/dt = −kf·a² + kr·(1 − a)): K = (1 − a)/a², so K·a² + a − 1 = 0; the positive root, written to stay exact for large K.
+    function aEnd(order, K) { return order === 2 ? 2 / (1 + Math.sqrt(1 + 4 * K)) : 1 / (1 + K); }
     // Exact stochastic steps (Gillespie) for 2A ⇌ B among n0 molecules over a time dt.
     // Pairs form at rate kf/n0·nA(nA − 1)/2, each taking two A; pairs split at rate kr·nB.
     // st = { nA, nB }. Writes +1 (a pair formed) or −1 (a pair split) into ev and returns how many events.
@@ -665,11 +673,12 @@
     var lx = new Float32Array(NC), ly = new Float32Array(NC), dx2 = new Float32Array(2), dy2 = new Float32Array(2);
     var s = { order: 1, again: 0, Ea: 75, low: 0, EaCat: 75, T: 300, RT: 2.494, k: 0, half: 0, t: 0, nA: N,
       hn: 0, hstep: 0.25, hnext: 0, drawnEa: NaN, drawnCat: NaN, catOn: null, lab: 0,
-      dayEa: -1, dayT: 0 };   // quest latch: the barrier and temperature when the half-life was last longer than a day
+      dayEa: -1, dayT: 0, ghost: false, gA: 1 };   // gA: share of A at the end by island 34's rule. Quest latch: the barrier and temperature when the half-life was last longer than a day
     var cnt = { nA: N, nB: 0 }, rates = { kf: 0, kr: 0 }, probs = { ab: 0, ba: 0 };
     var built = false, rx = 0, ry = 0, rz = 0;
     var balls, ridgeBack, ridgeFront, frontMat, arrEa, arrCat, labEa, labCat, labTop, block, labBlock;
     var labA, labB, labHalf, labClock, labOrder, labK, therm;
+    var ghostG, labGhost, labGA, labGB;          // the old model's ghost: island 34's end point
     var m4 = new THREE.Matrix4(), o = new THREE.Vector3(), v = new THREE.Vector3();
     var colA = new THREE.Color(C.amber), colB = new THREE.Color(C.sky);
     var dpool = [];
@@ -680,7 +689,8 @@
       { key: 'cat', label: 'Catalyst lowers the barrier by', plain: 'Open a lower pass', lvl: 2, min: 0, max: 40, step: 1, value: 0, unit: 'kJ/mol' },
       { key: 'order', label: 'Reaction', lvl: 2, type: 'select', value: 'first', options: [
         { value: 'first', label: 'First order: A → B' }, { value: 'second', label: 'Second order: 2A → B' }] },
-      { key: 'again', label: 'Refill the reactant well', plain: 'Start again', lvl: 1, type: 'button' }
+      { key: 'again', label: 'Refill the reactant well', plain: 'Start again', lvl: 1, type: 'button' },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
     ];
 
     // A solid strip under the energy curve between z0 and z1: top, front, back and two end faces in one geometry.
@@ -728,7 +738,11 @@
       s.half = halfLife(s.k, s.order);
       if (s.half > 86400) { s.dayEa = s.EaCat; s.dayT = s.T; }
       sceneRates(s.order, s.T, rates);
+      s.ghost = !!p.ghost;
+      if (s.ghost) s.gA = aEnd(s.order, kEq(s.T));
     }
+    // A count of balls (or pairs) on a ghost mark: two significant digits, one decimal from 10 up.
+    function gCount(x) { return x >= 10 ? fmt(x, 1) : sci(x, 1); }
     // Where molecule i rests at time t: it rocks in its well as far as its thermal energy carries it up the slope,
     // drawn on the same energy scale as the ridge. The second molecule of a pair rides beside the first.
     function restPos(i, t) {
@@ -821,6 +835,7 @@
       }
       labTop.position.y = yOf(s.Ea) + 0.4;
       therm.set(s.T);
+      if (ghostG.visible !== s.ghost) { ghostG.visible = s.ghost; s.lab = 0; }
       if (dt > 0 && (s.lab -= dt) > 0) return;
       s.lab = 0.12;
       setText(labEa, 'Ea = ' + fmt(s.Ea, 0) + ' kJ/mol');
@@ -832,6 +847,10 @@
       setText(labK, 'k = ' + sci(s.k, 2) + (s.order === 2 ? ' L/(mol·s)' : ' per second'));
       setText(labHalf, 'Real half-life: ' + fmtTime(s.half));
       setText(labClock, '1 s here = ' + fmtTime(s.half / T_HALF) + ' of real time');
+      if (s.ghost) {
+        setText(labGA, 'ends at ' + gCount(N * s.gA));
+        setText(labGB, 'ends at ' + gCount(s.order === 2 ? N * (1 - s.gA) / 2 : N * (1 - s.gA)));
+      }
     }
     function refill(order) {
       s.order = order;
@@ -880,6 +899,8 @@
       law: 'k = A·e^(−Eₐ/RT)',
       text: 'To react, a molecule must climb an energy barrier. Few have enough thermal energy, so a higher barrier or a colder flask slows the reaction enormously. A catalyst opens a lower pass. The balls show the rate, not real paths: hops are random draws. A half-life always lasts six seconds; the real one is printed.',
       controls: controls,
+      ghost: { of: 34,
+        text: 'The pale dashed marks show where the mix ends up, by the rule of island 34. A taller hill does not move them. It only changes how long the wait is, from a second to years.' },
       build: function (g) {
         var dark = PW.mat(C.ink, { rough: 0.9 }), i;
         var plinth = at(g, box(X_R - X_L + 0.5, Y_FLOOR, 2 * ZH + 1.3, dark), 0, Y_FLOOR / 2, 0.15);
@@ -923,6 +944,26 @@
         labClock = text(g, '', 3.0, 6.5, 0, 0.22, css(C.steel));
 
         therm = thermometer(g, 5.25, 0, 0.9, 3.0, 250, 600, [250, 400, 600]);
+
+        // The old model's ghost, hidden unless its toggle is on: island 34's end counts in dashed paper frames
+        // just above each well's own count. It depends on the temperature and the drop, never on the barrier.
+        ghostG = new THREE.Group();
+        ghostG.visible = false;
+        g.add(ghostG);
+        var gy = [yOf(WALL) + 1.17, yOf(WALL - DROP) + 1.17], fw = 0.95, fh = 0.2, fp = [];
+        for (i = 0; i < 2; i++) {
+          var fx = i ? X_B : X_A, fy = gy[i];
+          fp.push(fx - fw, fy - fh, 0, fx + fw, fy - fh, 0, fx + fw, fy - fh, 0, fx + fw, fy + fh, 0,
+            fx + fw, fy + fh, 0, fx - fw, fy + fh, 0, fx - fw, fy + fh, 0, fx - fw, fy - fh, 0);
+        }
+        var fgeo = new THREE.BufferGeometry();
+        fgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(fp), 3));
+        var frames = new THREE.LineSegments(fgeo, new THREE.LineDashedMaterial({ color: C.paper, dashSize: 0.09, gapSize: 0.07, transparent: true, opacity: 0.6 }));
+        frames.computeLineDistances();
+        ghostG.add(frames);
+        labGA = text(ghostG, '', X_A, gy[0], 0, 0.22, rgba(C.paper, 0.75));
+        labGB = text(ghostG, '', X_B, gy[1], 0, 0.22, rgba(C.paper, 0.75));
+        labGhost = text(ghostG, 'where it ends (island 34)', X_A, gy[0] + 0.42, 0, 0.2, rgba(C.paper, 0.75));
 
         built = true;
         reset(defaults(controls));
@@ -1033,6 +1074,14 @@
             seg(ctx, axr.x0, axr.Y(yEnd), axr.x1, axr.Y(yEnd), css(C.mint), 1, [2, 3]);
             note(ctx, 'balance', axr.x1 - 4, axr.Y(yEnd) - 7, css(C.mint), 'right');
           }
+          // The old model's ghost: island 34's end point for this temperature, from K alone. It lies on the balance line.
+          if (s.ghost) {
+            var gEnd = second ? 1 / s.gA : s.gA;
+            if (gEnd > opt.ymin && gEnd < opt.ymax) {
+              seg(ctx, axr.x0, axr.Y(gEnd), axr.x1, axr.Y(gEnd), rgba(C.paper, 0.75), 1.5, [6, 4]);
+              note(ctx, 'where it ends', axr.x0 + 4, axr.Y(gEnd) - 7, rgba(C.paper, 0.85), 'left');
+            }
+          }
           for (i = 0; i < s.hn; i++) hy[i] = second ? (ha[i] > 0 ? 1 / ha[i] : NaN) : ha[i];
           PW.plotDots(ctx, axr, ht.subarray(0, s.hn), hy.subarray(0, s.hn), css(C.white), 1.8);
           if (!second) {
@@ -1093,7 +1142,7 @@
         hood: {
           model: String.raw`The printed rate constant is \( k = A\,e^{-E/RT} \) with \( R = 8.314 \) J/(mol·K), \( A = 10^{13}\ \mathrm{s^{-1}} \) for A → B and \( A = 10^{10} \) L/(mol·s) for 2A → B. \( E \) is the barrier minus the catalyst's cut, and the cut is limited so that \( E \ge 5 \) kJ/mol. Half-life: \( \ln 2/k \), or \( 1/(k[A]_0) \) with \( [A]_0 = 1 \) mol/L. The balls do not use \( k \). They hop at scene rates \( k_f = \ln 2/6 \) per second (first order) or \( 1/6 \) per second (second order), and back at \( k_r = k_f\,e^{-20\ \mathrm{kJ/mol}/RT} \). So what is simulated is the rate law on a stretched clock. The rocking of a ball is decoration.`,
           method: String.raw`200 molecules, all in A after Restart or Refill. First order: one exact two-state step per frame; each ball flips with probability \( x(1 - e^{-(k_f+k_r)\Delta t}) \), \( x = k_f/(k_f+k_r) \) for A → B. Second order: Gillespie's direct method on the counts. Pairs form with propensity \( (k_f/200)\,n_A(n_A-1)/2 \), each removing two A, and split with propensity \( k_r n_B \); waiting times are exponential and at most 48 events are taken per frame (the start needs about 0.3). Which balls pair is drawn at random. A ball's rocking energy is drawn from \( e^{-E/RT} \) and redrawn after each hop; its swing reaches where the slope has that energy, capped at half the well depth. It never decides a hop.`,
-          observables: String.raw`"Real half-life" and "Rate constant k" come from the Arrhenius formula above. "Share with energy above the barrier" is \( e^{-E/RT} \), "10 K warmer" is \( k(T+10)/k(T) \), and the speed-up is \( e^{\Delta E/RT} \) for the cut \( \Delta E \) actually applied. Left graph: \( \log_{10} \) of the density \( e^{-E/RT}/RT \) per kJ/mol, down to \( 10^{-30} \). Right graph: the counted share of A, sampled every 0.25 s of scene time into 400 slots (when full, every second sample is dropped and the interval doubles), against the integrated rate law with the back reaction included. The legend names the simpler law without it; at 300 K the two differ by \( 3\times10^{-4} \). Second order is plotted as \( [A]_0/[A] \). The dashed line is the balance point.`,
+          observables: String.raw`"Real half-life" and "Rate constant k" come from the Arrhenius formula above. "Share with energy above the barrier" is \( e^{-E/RT} \), "10 K warmer" is \( k(T+10)/k(T) \), and the speed-up is \( e^{\Delta E/RT} \) for the cut \( \Delta E \) actually applied. Left graph: \( \log_{10} \) of the density \( e^{-E/RT}/RT \) per kJ/mol, down to \( 10^{-30} \). Right graph: the counted share of A, sampled every 0.25 s of scene time into 400 slots (when full, every second sample is dropped and the interval doubles), against the integrated rate law with the back reaction included. The legend names the simpler law without it; at 300 K the two differ by \( 3\times10^{-4} \). Second order is plotted as \( [A]_0/[A] \). The dashed line is the balance point. The old model's ghost uses island 34's rule with this island's energies: \( K = e^{-\Delta G^\circ/RT} \) with \( \Delta G^\circ = -20 \) kJ/mol and \( R = 8.314 \) J/(mol·K), so the share of A at the end is \( a = 1/(1+K) \) in first order and \( a = 2/(1+\sqrt{1+4K}) \), the root of \( Ka^2 + a - 1 = 0 \), in second order; the marks show \( 200a \) for A and \( 200(1-a) \) for B (\( 100(1-a) \) pairs in second order), and this \( K \) equals the hops' \( k_f/k_r \), with no barrier in it.`,
           units: String.raw`Energies in kJ/mol, drawn at 0.033 m per kJ/mol; the outer walls rise 45 kJ/mol above their wells and the products lie 20 kJ/mol below the reactants. Temperature in kelvin, clamped to 150 to 1500 K. Time is stretched or squeezed so that the first half-life always lasts 6 scene seconds: one scene second is (real half-life)/6, printed above the ridge. Across the sliders that factor runs from about \( 3\times10^{-14} \) s to far beyond the age of the universe. A hop is drawn over 1.1 s whatever the real crossing time, which is below a picosecond.`,
           limits: String.raw`\( A \) is a constant: no \( k_BT/h \) factor, no entropy of activation, no tunnelling and no recrossing, so the Eyring equation shown in Theory is not what runs. Forward and back share one \( A \), which is why \( \Delta S^\circ = 0 \). At the 5 kJ/mol floor the barrier is only one to two \( RT \) and the idea of rare crossings fails. For 2A → B the \( 10^{10} \) L/(mol·s) stands in for the meeting rate; there is no solvent, so no dependence on viscosity. A real gas-phase A → B also slows at low pressure, where collisions cannot keep the energetic molecules supplied (Lindemann). The catalyst is one number; real ones change the path, the prefactor and often the rate law.`,
           open: String.raw`Rates beyond transition-state theory. Reactions can avoid the saddle point altogether ("roaming", seen in formaldehyde by Townsend and co-workers in 2004). In liquids and proteins the rate depends on friction, as Kramers showed in 1940, and how much an enzyme's own motions add to catalysis is still argued. Predicting a rate constant in solution from first principles to within a factor of ten remains demanding, because an error of 6 kJ/mol in the barrier is already that factor at room temperature.`,

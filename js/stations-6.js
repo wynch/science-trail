@@ -571,13 +571,16 @@
     var k1 = new Float64Array(3), k2 = new Float64Array(3), k3 = new Float64Array(3), k4 = new Float64Array(3);
     var cls = { kind: '', eps: 0, acc: 0, rp: NaN, ra: NaN };
     var s = { kind: '', L: NaN, r0: NaN, b: NaN, hold: 0, frame: 0, adv: NaN, lastPeri: NaN, nPeri: 0, weak: NaN,
-      ghostLive: false, rayEnd: '', bend: NaN, nPath: 0, arc: 0, idx: 0, rNow: 14, safe: false, view: R_MAX };
+      ghostLive: false, tau: 0, rayEnd: '', bend: NaN, nPath: 0, arc: 0, idx: 0, rNow: 14, safe: false, view: R_MAX };
     var fun, planet, ghost, photon, trailP, trailG, trailL, arrV, labV, marks = [], pathLine, refLine, bendLab;
     var funLabs = [];                          // fixed labels on the funnel, kept readable when the funnel shrinks
     function keepLab(lab) { lab.userData.base = lab.scale.clone(); funLabs.push(lab); return lab; }
     var pathR = new Float32Array(MAXP), pathS = new Float32Array(MAXP);
     var v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
     var NC = 160, cr = new Float32Array(NC), cv = new Float32Array(NC), cn = new Float32Array(NC);
+    // The old model's ghost (island 6): Newton's orbit from the same launch, a pale dashed line with a pale dot.
+    var NG = 321, yd = new Float64Array(3), ghLine, ghDot, ghLab;
+    var gh = { on: false, L: NaN, r0: NaN, view: NaN, live: false, T: 0 };
 
     var controls = [
       { key: 'kind', label: 'What moves', lvl: 1, type: 'select', value: 'planet', options: [
@@ -586,7 +589,8 @@
         { value: 'light', label: 'Light ray' }] },
       { key: 'L', label: 'Angular momentum L', plain: 'Sideways speed at the start', lvl: 1, when: { kind: ['planet', 'newton'] }, hardMin: 0, hardMax: 8, min: 3, max: 5, step: 0.01, value: 3.9, unit: 'M' },
       { key: 'r0', label: 'Starting radius', lvl: 2, when: { kind: ['planet', 'newton'] }, hardMin: 3, hardMax: 40, min: 7, max: 20, step: 0.1, value: 14, unit: 'M' },
-      { key: 'b', label: 'Light: impact parameter b', plain: 'How far off-centre the light aims', lvl: 1, when: { kind: 'light' }, hardMin: 1, hardMax: 20, min: 3, max: 10, step: 0.01, value: 6, unit: 'M' }
+      { key: 'b', label: 'Light: impact parameter b', plain: 'How far off-centre the light aims', lvl: 1, when: { kind: 'light' }, hardMin: 1, hardMax: 20, min: 3, max: 10, step: 0.01, value: 6, unit: 'M' },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1, when: { kind: ['planet', 'newton'] } }
     ];
 
     // Flamm's paraboloid z(r) = 2√(r_s(r − r_s)), hung below the rim: height in metres at radius r (M).
@@ -699,6 +703,71 @@
         : s.rayEnd === 'capture' ? 'captured' : 'circling');
     }
 
+    // ── The old model's ghost ──
+    // Matched with the relativistic run: the same mass M = 1, the same starting radius r0, the same radial velocity
+    // (zero) and the same angular momentum per unit mass L = r² dφ/dt, so the same sideways velocity L/r0 at launch,
+    // in the island's own coordinates (r, φ), with the planet's proper time read as Newton's time.
+    // Newton's path from that launch is the conic u(φ) = 1/L² + (1/r0 − 1/L²) cos φ, u = 1/r: exact, no integration.
+    // Clipping: only the part with 2 M ≤ r ≤ the edge of the map is drawn (the funnel has no surface inside 2 M).
+    // A bound orbit is drawn on both sides of the launch point (the whole ellipse when it fits), an escaping one
+    // from the launch point outward only, and L = 0 is the straight fall to the centre.
+    function ghostPath(L, r0, view) {
+      var pos = ghLine.geometry.attributes.position, a = pos.array, ld = ghLine.geometry.attributes.lineDistance;
+      var L2 = L * L, i, r, phi, d = 0, im = NG >> 3;
+      var radial = L2 < 1e-6, A = radial ? 0 : 1 / L2, B = 1 / r0 - A;
+      var bound = radial || L2 < 2 * r0, end = Math.PI;
+      if (!radial && Math.abs(B) > 1e-12) end = Math.acos(clamp(((B > 0 ? 1 / view : 0.5) - A) / B, -1, 1));
+      if (!radial && B < 0 && end < Math.PI - 1e-6) im = (NG * 3) >> 3;   // cut by the hole: label out on the open stretch, not at the cut
+      for (i = 0; i < NG; i++) {
+        if (radial) { r = r0 + (2 - r0) * i / (NG - 1); phi = 0; }
+        else {
+          phi = bound ? end * (2 * i / (NG - 1) - 1) : end * i / (NG - 1);
+          r = clamp(1 / Math.max(A + B * Math.cos(phi), 1e-9), 2, view);
+        }
+        put(v1, r, phi);
+        if (i > 0) d += Math.sqrt(Math.pow(v1.x - a[i * 3 - 3], 2) + Math.pow(v1.y - a[i * 3 - 2], 2) + Math.pow(v1.z - a[i * 3 - 1], 2));
+        a[i * 3] = v1.x; a[i * 3 + 1] = v1.y; a[i * 3 + 2] = v1.z;
+        ld.array[i] = d;
+        if (i === im) ghLab.position.set(v1.x, v1.y + 0.3, v1.z);
+      }
+      pos.needsUpdate = true; ld.needsUpdate = true;
+      gh.L = L; gh.r0 = r0; gh.view = view;
+      // Newton's period 2π a^{3/2}, a = −1/(2ε), for a bound orbit: lets a late switch-on catch up cheaply.
+      var e = L2 / (2 * r0 * r0) - 1 / r0;
+      gh.T = e < -1e-9 ? TAU * Math.pow(-0.5 / e, 1.5) : 0;
+    }
+    // The pale dot: Newton's equation of motion (the geodesic equation without its last term), same RK4 and substeps.
+    // It stops for good on reaching the centre (r < 0.3 M) or 300 M; inside 2 M it runs on unseen.
+    function ghostMove(dtau, L2, cap) {
+      var left = dtau, n = 0;
+      while (gh.live && left > 1e-9) {
+        if (n++ >= cap) { if (cap > 400) gh.live = false; break; }
+        var h = Math.min(left, 0.03 * Math.pow(yd[0], 1.5));
+        rk4(yd, h, L2, 0);
+        left -= h;
+        if (!(yd[0] > 0.3 && yd[0] < 300)) gh.live = false;
+      }
+    }
+    function ghostStart(tau) {
+      var L = clamp(s.L, 0, 8);
+      yd[0] = clamp(s.r0, 3, 40); yd[1] = 0; yd[2] = 0;
+      gh.live = true;
+      if (tau > 0) ghostMove(gh.T > 0 ? tau % gh.T : tau, L * L, 40000);
+    }
+    // Called every frame; does work only when the toggle or the launch has changed.
+    function ghostSync(p) {
+      var on = !!p.ghost && s.kind !== 'light';
+      if (on && (!gh.on || gh.L !== clamp(s.L, 0, 8) || gh.r0 !== clamp(s.r0, 3, 40) || gh.view !== s.view)) {
+        ghostPath(clamp(s.L, 0, 8), clamp(s.r0, 3, 40), s.view);
+        if (!gh.on) ghostStart(s.tau);
+      }
+      if (on !== gh.on) {
+        gh.on = on;
+        ghLine.visible = on; ghLab.visible = on;
+        if (!on) ghDot.visible = false;
+      }
+    }
+
     function show(kind) {
       var light = kind === 'light';
       planet.visible = !light; trailP.object.visible = !light; arrV.visible = false; labV.visible = !light;
@@ -731,12 +800,16 @@
       var gOn = s.kind === 'newton' && yn[0] <= s.view;
       ghost.visible = gOn;
       if (gOn) put(ghost.position, yn[0], yn[2]);
+      if (gh.on) {
+        ghDot.visible = gh.live && yd[0] >= 2 && yd[0] <= s.view;
+        if (ghDot.visible) put(ghDot.position, yd[0], yd[2]);
+      }
     }
 
     function launch(p) {
       var kind = p.kind === 'light' || p.kind === 'newton' ? p.kind : 'planet';
       s.kind = kind; s.L = p.L; s.r0 = p.r0; s.b = p.b;
-      s.hold = 0; s.frame = 0; s.safe = false;
+      s.hold = 0; s.frame = 0; s.safe = false; s.tau = 0;
       trailP.clear(); trailG.clear(); trailL.clear();
       show(kind);
       var L = clamp(p.L, 0, 8), r0 = clamp(p.r0, 3, 40);
@@ -759,6 +832,8 @@
         s.weak = cls.kind === 'bound' ? 6 * Math.PI * (cls.rp + cls.ra) / (2 * cls.rp * cls.ra) : NaN;   // 6πM/(a(1 − e²))
         if (cls.acc > 0) notePeri(0, r0);   // starts at its closest point
       }
+      if (gh.on) ghostStart(0);
+      ghostSync(p);
       draw();
     }
 
@@ -779,6 +854,8 @@
         return;
       }
       var L = clamp(s.L, 0, 8), L2 = L * L;
+      s.tau += RATE * dt;
+      if (gh.on) ghostMove(RATE * dt, L2, 400);
       if (!advance(y, RATE * dt, L2, 1, true)) s.hold = 1.0;        // crossed the horizon
       else if (y[0] > s.view) { s.hold = 0.5; s.safe = true; }        // left the map without falling in
       if (s.kind === 'newton' && s.ghostLive) {
@@ -832,6 +909,10 @@
       },
       notYet: 'Here gravity bends space round one black hole. What does it do to the whole universe, full of matter everywhere?',
       notYetAt: 28,
+      ghost: {
+        of: 6,
+        text: 'The pale dashed line is the orbit Newton\'s gravity predicts from the same launch. Far from the hole the two agree. Close in, the real orbit turns and never closes. Newton allows circles at any distance; the real hole does not.'
+      },
       explore: { title: 'Black hole', start: { kind: 'planet', L: 3.6, r0: 20 } },
       build: function (g) {
         var i, j, r, a, arr = [], posts = [];
@@ -926,6 +1007,15 @@
         refLine = dynLine(THREE.Line, new Float32Array(64 * 3), lineMat(C.steel, 0.5));
         bendLab = PW.label('', { h: 0.24, color: css(C.amber) });
         fun.add(pathLine, refLine, bendLab);
+        // The old model's ghost: hidden, and so not drawn, until the toggle is on.
+        ghLine = dynLine(THREE.Line, new Float32Array(NG * 3), new THREE.LineDashedMaterial({
+          color: C.paper, dashSize: 0.13, gapSize: 0.09, transparent: true, opacity: 0.75 }));
+        ghLine.computeLineDistances();                       // makes the lineDistance attribute; ghostPath rewrites it in place
+        ghLine.geometry.attributes.lineDistance.setUsage(THREE.DynamicDrawUsage);
+        ghDot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), basic(C.paper, 0.85));
+        ghLab = keepLab(PW.label('Newton\'s orbit', { h: 0.2, color: css(C.paper) }));
+        ghLine.visible = ghDot.visible = ghLab.visible = false;
+        fun.add(ghLine, ghDot, ghLab);
         // Voyage: what travels on. The hole, the planet (or the light bead in light mode), the rim hoop.
         this.anchors = function () {
           return s.kind === 'light' ? { hole: hole, photon: photon, hoop: hoop } : { hole: hole, planet: planet, hoop: hoop };
@@ -938,6 +1028,7 @@
       update: function (dt, p) {
         var kind = p.kind === 'light' || p.kind === 'newton' ? p.kind : 'planet';
         if (kind !== s.kind || (kind === 'light' ? p.b !== s.b : (p.L !== s.L || p.r0 !== s.r0))) launch(p);
+        ghostSync(p);
         step(dt, p);
       },
       readout: function () {
@@ -1044,7 +1135,7 @@
         ],
         hood: {
           model: String.raw`Schwarzschild spacetime with \(G = M = c = 1\), motion in the equatorial plane. Planet, a timelike geodesic in its own proper time τ: \(\ddot r = -1/r^2 + L^2/r^3 - 3L^2/r^4\), \(\dot\varphi = L/r^2\), started at \(r_0\) with \(\dot r = 0\). The Newton ghost drops the last term. Light: \(u''+u = 3u^2\) for \(u = 1/r\) as a function of φ, started at infinity with \(u = 0\), \(u' = 1/b\). The funnel is Flamm's paraboloid \(z = 2\sqrt{2(r-2)}\): a picture of space at one moment, not a potential well.`,
-          method: String.raw`Planet: fourth-order Runge–Kutta in τ, 45 M of proper time per second of screen time, in substeps of at most \(0.03\,r^{3/2}\), up to 400 per frame. A run ends at \(r = 2.02\), shown as reaching the horizon, or on leaving the map, and then repeats. Light: the whole ray is traced at once by Runge–Kutta in φ with step 0.004 rad, for at most 16 rad, until \(u \ge 0.5\) (captured) or \(u \le 0\) (escaped). The amber bead then slides along it at a steady 2.4 scene metres per second, which is no physical clock. No random numbers. A typed starting radius above 20 M shrinks the whole funnel to fit.`,
+          method: String.raw`Planet: fourth-order Runge–Kutta in τ, 45 M of proper time per second of screen time, in substeps of at most \(0.03\,r^{3/2}\), up to 400 per frame. A run ends at \(r = 2.02\), shown as reaching the horizon, or on leaving the map, and then repeats. Light: the whole ray is traced at once by Runge–Kutta in φ with step 0.004 rad, for at most 16 rad, until \(u \ge 0.5\) (captured) or \(u \le 0\) (escaped). The amber bead then slides along it at a steady 2.4 scene metres per second, which is no physical clock. No random numbers. A typed starting radius above 20 M shrinks the whole funnel to fit. "Show the old model" draws Newton's path from the same \(r_0\), \(\dot r = 0\) and \(L\) as the exact conic \(1/r = 1/L^2 + (1/r_0 - 1/L^2)\cos\varphi\), clipped to \(2 \le r \le\) the map edge, and moves its dot by the same Runge–Kutta without the \(3L^2/r^4\) term.`,
           observables: String.raw`Status and "closest and farthest radius" are not measured from the run: they are the roots of \(\tfrac12\dot r^2 + V_\text{eff} = \varepsilon\), solved in closed form from \(L\) and \(r_0\). Periapsis advance: the change in φ between successive passes through \(\dot r = 0\) going from inward to outward, interpolated within a step, minus \(2\pi\). Weak-field value: \(6\pi/(a(1-e^2))\) from those roots. Bending angle: the total turning of the traced ray minus π; weak-field value \(4/b\). Clock rate: \(\sqrt{1-2/r}\) for an observer held still at the body's present radius, not the rate of the moving planet's own clock.`,
           units: String.raw`Lengths are in \(GM/c^2\) and times in \(GM/c^3\): 1.48 km and 4.9 μs for the Sun, about 6 million km and 21 s for Sgr A*. One M is drawn as 0.27 m. The planet moves in its own proper time; a distant observer would see it slow down and fade at the horizon, which the island does not show. \(L\) is angular momentum per unit mass, in units of \(GM/c\).`,
           limits: String.raw`A test body: the planet has no mass of its own, so it sends out no gravitational waves and never spirals in; a real compact body would. The hole does not spin: no frame dragging, and the innermost stable circular orbit stays at 6 M (for a spinning hole it lies between 1 M and 9 M). No tides, so nothing is torn apart. Light is a single ray, with no wave effects and no images. The paraboloid shows the stretching of space only; half of the bending of light comes from the warping of time, which no funnel can show.`,

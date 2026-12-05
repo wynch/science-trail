@@ -2666,6 +2666,7 @@
         if (bn >= 1 && bn <= N && bi >= 0 && bi < 4) bets[bn] = bi;
       });
     } catch (e2) { /* unreadable: no bets */ }
+    for (var sn in stamps) enterRecall(Number(sn), true);      // islands stamped before questions came back
     hadProgress = lastSeen > 0;
     hintDone = storeGet(HINT_STORE) === '1';
     var saved = storeGet(LENS_STORE);
@@ -3030,14 +3031,29 @@
     return b;
   }
 
-  function setMap(on) {
+  var mapView = 'map';        // what the drawer shows: the trail map or the visitor's log
+  function setMapView(view, part) {
+    mapView = view === 'log' ? 'log' : 'map';
+    if (ui.mapList) ui.mapList.hidden = mapView !== 'map';
+    if (ui.logList) ui.logList.hidden = mapView !== 'log';
+    if (ui.map) ui.map.classList.toggle('log-view', mapView === 'log');
+    if (ui.mapTitle) ui.mapTitle.textContent = mapView === 'log' ? 'Your log' : 'Trail map';
+    list(ui.mapViews).forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-mapview') === mapView ? 'true' : 'false'); });
+    if (mapView === 'log') buildLog(part || 0);
+  }
+
+  function setMap(on, view, part) {
     mapOpen = !!on;
     if (!ui.map) return;
+    if (mapOpen) setMapView(view || 'map', part);
+    if (ui.btnLog) ui.btnLog.setAttribute('aria-expanded', mapOpen && mapView === 'log' ? 'true' : 'false');
     ui.map.classList.toggle('open', mapOpen);
     try { ui.map.inert = !mapOpen; } catch (e) { /* older browsers: visibility:hidden already blocks focus */ }
     if (ui.scrim) ui.scrim.hidden = !mapOpen;
-    if (ui.btnMap) ui.btnMap.setAttribute('aria-expanded', mapOpen ? 'true' : 'false');
-    if (mapOpen) {
+    if (ui.btnMap) ui.btnMap.setAttribute('aria-expanded', mapOpen && mapView === 'map' ? 'true' : 'false');
+    if (mapOpen && mapView === 'log') {
+      if (ui.mapClose) { try { ui.mapClose.focus({ preventScroll: true }); } catch (e0) { ui.mapClose.focus(); } }
+    } else if (mapOpen) {
       var row = mapRows[active], box = ui.mapList;
       if (row && box && row.getBoundingClientRect) {
         var rr = row.getBoundingClientRect(), br = box.getBoundingClientRect();
@@ -4062,6 +4078,9 @@
   function renderQuest() {
     if (!ui.quest) return;
     var q = effLens() === 'explore' ? questOf(active) : null;
+    renderRecall();
+    renderPartNote();
+    syncGhost();
     renderBet();
     // The bet comes first: the quest waits for it, unless the visitor has already started to play.
     ui.quest.hidden = !q || betWaiting(q);
@@ -4094,7 +4113,7 @@
 
   function betWaiting(q) {
     var b = betOf(defs[active]);
-    return !!b && bets[active] === undefined && !touched[active] && !q.st.won[0];
+    return !!ask || (!!b && bets[active] === undefined && !touched[active] && !q.st.won[0]);
   }
 
   function placeBet(n, i) {
@@ -4118,7 +4137,7 @@
     var def = defs[active], b = effLens() === 'explore' ? betOf(def) : null, q = b ? questOf(active) : null;
     var has = bets[active] !== undefined && b && bets[active] < b.options.length;
     var settled = !!q && betSettled(b, q);
-    var on = !!q && (has || !settled);
+    var on = !!q && (has || !settled) && !ask;      // a question from earlier comes first
     var key = on ? [active, has ? bets[active] : 'x', settled ? 1 : 0].join(':') : '';
     box.hidden = !on;
     if (box.getAttribute('data-key') === key) return;
@@ -4150,6 +4169,284 @@
     if (!ok) {
       box.appendChild(el('p', 'bet-miss', trf('The island says: {0}.', String(b.options[Math.round(Number(b.right))]))));
       if (b.miss) box.appendChild(el('p', 'bet-miss', String(b.miss)));
+    }
+  }
+
+  // ---- recall: the question of an island visited earlier, asked again after a while
+  // An island's question (its hook and its bet) comes back once the visitor has seen its answer: first a few
+  // minutes later, then after a day, four days, two weeks, six weeks, as long as it is answered right. A miss
+  // starts it again. One question at most on arriving at an island, taken first from the islands this one builds on.
+  var RECALL_STORE = 'science-trail-recall';
+  var RECALL_GAPS = [10 * 60e3, 864e5, 4 * 864e5, 14 * 864e5, 45 * 864e5];
+  var RECALL_MISS = 5 * 60e3;
+  var recall = {};            // n -> { lv: right answers in a row, due: ms since 1970 }
+  var recallShift = 0;        // tests move the clock forward
+  var ask = null;             // the question on the card: { n, order, picked }
+  var askFor = 0;             // the island on arriving at which a question was last looked for
+  var partNote = null;        // { part, at }: the part just finished, noted on the first island after it
+  var PARTS_STORE = 'science-trail-parts';
+  var partsNoted = {};
+
+  function recallNow() { return Date.now() + recallShift; }
+  function saveRecall() { storeSet(RECALL_STORE, JSON.stringify(recall)); }
+  function loadRecall() {
+    try {
+      var v = JSON.parse(storeGet(RECALL_STORE) || 'null');
+      if (v && typeof v === 'object') Object.keys(v).forEach(function (k) {
+        var n = Math.round(Number(k)), r = v[k];
+        if (n >= 1 && n <= N && r && isFinite(r.due)) recall[n] = { lv: clamp(Math.round(Number(r.lv)) || 0, 0, RECALL_GAPS.length - 1), due: Number(r.due) };
+      });
+      var pv = JSON.parse(storeGet(PARTS_STORE) || 'null');
+      if (pv && typeof pv === 'object') partsNoted = pv;
+    } catch (e) { /* unreadable: start afresh */ }
+    // Islands stamped before questions came back join in now.
+    for (var n in stamps) enterRecall(Number(n), true);
+  }
+
+  // Island n's answer has been seen: its question joins the ones that come back.
+  function enterRecall(n, quiet) {
+    if (recall[n] || !betOf(defs[n])) return;
+    recall[n] = { lv: 0, due: recallNow() + RECALL_GAPS[0] };
+    if (!quiet) saveRecall();
+  }
+
+  // The question to ask on arriving at island n, or 0: one that is due, from an island n builds on if there is one.
+  function pickRecall(n) {
+    var t = recallNow(), best = 0, bestKey = Infinity, back = {};
+    var Lk = linksOf[n];
+    if (Lk) Lk.back.forEach(function (th) { back[th.from] = true; });
+    for (var k in recall) {
+      var m = Number(k);
+      if (m === n || recall[k].due > t || !betOf(defs[m])) continue;
+      var key = recall[k].due - (back[m] ? 1e13 : 0);
+      if (key < bestKey) { bestKey = key; best = m; }
+    }
+    return best;
+  }
+
+  function shuffled(k) {
+    var a = [], i, j, x;
+    for (i = 0; i < k; i++) a.push(i);
+    for (i = k - 1; i > 0; i--) { j = Math.floor(Math.random() * (i + 1)); x = a[i]; a[i] = a[j]; a[j] = x; }
+    return a;
+  }
+
+  function answerRecall(n, right) {
+    var r = recall[n] || (recall[n] = { lv: 0, due: 0 });
+    if (right) { r.lv = Math.min(r.lv + 1, RECALL_GAPS.length - 1); r.due = recallNow() + RECALL_GAPS[r.lv]; }
+    else { r.lv = 0; r.due = recallNow() + RECALL_MISS; }
+    saveRecall();
+  }
+
+  // One question as a block: where it is from, the question, the answers in a fresh order, then the verdict.
+  // q = { n, order, picked }; after() runs when the visitor moves on (Continue or Skip).
+  function quizEl(q, after, skippable) {
+    var b = betOf(defs[q.n]), box = el('div', 'quiz');
+    if (!b) return box;
+    var L = effLens(), rightI = Math.round(Number(b.right));
+    box.appendChild(el('span', 'quiz-from', trf('From island {0} · {1}', q.n, titleFor(q.n, L))));
+    box.appendChild(el('p', 'quiz-q', hookOf(defs[q.n])));
+    function redraw() { var fresh = quizEl(q, after, skippable); if (box.parentNode) box.parentNode.replaceChild(fresh, box); var f = fresh.querySelector('button'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } }
+    if (q.picked < 0) {
+      var row = el('div', 'bet-row');
+      q.order.forEach(function (i) {
+        var bt = el('button', 'btn bet-btn', String(b.options[i]));
+        bt.type = 'button';
+        bt.addEventListener('click', function () {
+          q.picked = i;
+          answerRecall(q.n, i === rightI);
+          say(i === rightI ? 'Right.' : trf('Not this time. The answer: {0}.', String(b.options[rightI])));
+          redraw();
+        });
+        row.appendChild(bt);
+      });
+      box.appendChild(row);
+      if (skippable) {
+        var sk = el('button', 'quiz-skip', 'Skip');
+        sk.type = 'button';
+        sk.addEventListener('click', function () { if (recall[q.n]) { recall[q.n].due = recallNow() + RECALL_GAPS[0]; saveRecall(); } after(); });
+        box.appendChild(sk);
+      }
+      return box;
+    }
+    var ok = q.picked === rightI;
+    box.classList.add(ok ? 'right' : 'wrong');
+    box.appendChild(el('p', 'quiz-verdict', ok ? '✓ Right' : '✗ Not this time'));
+    box.appendChild(el('p', 'quiz-ans', trf('The answer: {0}.', String(b.options[rightI]))));
+    if (!ok && b.miss) box.appendChild(el('p', 'bet-miss', String(b.miss)));
+    var foot = el('div', 'quiz-foot');
+    var go = el('button', 'lchip', '');
+    go.type = 'button';
+    go.appendChild(el('span', 'lchip-n', String(q.n)));
+    go.appendChild(el('span', 'lchip-t', titleFor(q.n, L)));
+    go.setAttribute('aria-label', trf('Go to {0}', stationName(q.n)));
+    go.addEventListener('click', function () { setMap(false); goTo(q.n); });
+    if (!ok) foot.appendChild(go);
+    if (after) {
+      var c = el('button', 'btn small', 'Continue');
+      c.type = 'button';
+      c.addEventListener('click', after);
+      foot.appendChild(c);
+    }
+    box.appendChild(foot);
+    return box;
+  }
+
+  // The card's recall box: looked for once on arriving at an island, in Explore and Study.
+  function renderRecall() {
+    var box = ui.recall;
+    if (!box) return;
+    if (askFor !== active && !overview && !testing) {
+      askFor = active;
+      var k = effLens() === 'expert' ? 0 : pickRecall(active);
+      ask = k ? { n: k, order: shuffled(betOf(defs[k]).options.length), picked: -1 } : null;
+      box.setAttribute('data-key', '');
+    }
+    var on = !!ask && effLens() !== 'expert';
+    box.hidden = !on;
+    var key = on ? ask.n + ':' + ask.picked : '';
+    if (box.getAttribute('data-key') === key) return;
+    box.setAttribute('data-key', key);
+    box.textContent = '';
+    if (!on) return;
+    box.appendChild(el('span', 'bet-label', 'Before you start: do you remember?'));
+    box.appendChild(quizEl(ask, function () { ask = null; renderQuest(); }, true));
+  }
+
+  // ---- the part just finished: one line on the first island after it, leading to the log
+  function notePart(from, to) {
+    var a = partOf(from), b = partOf(to);
+    if (a === b || to < from || partsNoted[a.id] || testing) return;
+    var found = 0;
+    for (var n = a.from; n <= partEnd(PW.parts.indexOf(a)); n++) found += foundOn(n);
+    if (!found) return;
+    partNote = { part: a, at: to, found: found };
+    partsNoted[a.id] = 1;
+    storeSet(PARTS_STORE, JSON.stringify(partsNoted));
+  }
+
+  function renderPartNote() {
+    var box = ui.partNote;
+    if (!box) return;
+    var on = !!partNote && partNote.at === active && effLens() !== 'expert';
+    box.hidden = !on;
+    if (!on || box.getAttribute('data-key') === String(partNote.part.id)) return;
+    box.setAttribute('data-key', String(partNote.part.id));
+    box.textContent = '';
+    box.appendChild(el('span', 'bet-label', trf('Part {0} · {1}', partNote.part.id, partNote.part.name)));
+    box.appendChild(el('p', '', trf('You have crossed this part. Things found there: {0}.', partNote.found)));
+    var b = el('button', 'btn small', 'See your log');
+    b.type = 'button';
+    b.addEventListener('click', function () { setMap(true, 'log', partNote ? partNote.part.id : 0); });
+    box.appendChild(b);
+    var x = el('button', 'x-btn', '×');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', function () { partNote = null; renderPartNote(); });
+    box.appendChild(x);
+  }
+
+  // ---- the log: what the visitor has found, island by island, and what is still open
+  function foundOn(n) {
+    var q = questOf(n);
+    return q ? q.st.won.filter(Boolean).length : 0;
+  }
+
+  var logQuiz = [];
+  function buildLog(focusPart) {
+    var box = ui.logList;
+    if (!box) return;
+    box.textContent = '';
+    var L = effLens(), found = 0, visited = 0, open = 0, n, target = null;
+    for (n = 1; n <= N; n++) {
+      if (!defs[n]) continue;
+      found += foundOn(n);
+      if (seen[n]) visited++;
+      if (seen[n] && defs[n].notYet && !(defs[n].notYetAt && seen[Math.round(Number(defs[n].notYetAt))])) open++;
+    }
+    box.appendChild(el('p', 'log-sum', trf('Found: {0} · Islands visited: {1} · Questions open: {2}', found, visited, open)));
+    if (!visited) box.appendChild(el('p', 'log-empty', 'Your log is empty. It fills as you win quests: each one adds what you found, and each island leaves a question open.'));
+    // Check yourself: up to three questions, the ones that are due first.
+    var pool = Object.keys(recall).map(Number).filter(function (k) { return betOf(defs[k]); });
+    pool.sort(function (a, b) { return recall[a].due - recall[b].due; });
+    if (pool.length) {
+      var sec0 = el('section', 'log-check');
+      sec0.appendChild(el('h3', 'map-part-name', 'Check yourself'));
+      var keep = pool.slice(0, 3).join(',');
+      if (logQuiz.key !== keep || logQuiz.every(function (q) { return q.picked >= 0; })) {
+        logQuiz = pool.slice(0, 3).map(function (k) { return { n: k, order: shuffled(betOf(defs[k]).options.length), picked: -1 }; });
+        logQuiz.key = keep;
+      }
+      logQuiz.forEach(function (q) { sec0.appendChild(quizEl(q, null, false)); });
+      box.appendChild(sec0);
+    }
+    PW.parts.forEach(function (part, i) {
+      var sec = el('section', 'map-part');
+      var h = el('h3', 'map-part-name');
+      h.appendChild(el('span', 'map-part-id', 'Part ' + part.id));
+      h.appendChild(el('span', 'map-part-title', part.name));
+      sec.appendChild(h);
+      if (focusPart && part.id === focusPart) target = sec;
+      for (var m = part.from; m <= partEnd(i); m++) if (defs[m]) sec.appendChild(logRow(m, L));
+      box.appendChild(sec);
+    });
+    box.scrollTop = 0;
+    if (target && target.getBoundingClientRect) box.scrollTop = target.getBoundingClientRect().top - box.getBoundingClientRect().top - 6;
+  }
+
+  function logRow(n, L) {
+    var def = defs[n], row = el('div', 'log-row' + (seen[n] ? '' : ' unseen'));
+    var head = el('button', 'log-head');
+    head.type = 'button';
+    head.appendChild(el('span', 'map-n', seen[n] ? String(n) : '?'));
+    head.appendChild(el('span', 'log-title', seen[n] ? titleFor(n, L) : hookOf(def)));
+    head.setAttribute('aria-label', trf('Go to {0}', stationName(n)));
+    head.addEventListener('click', function () { setMap(false); goTo(n); });
+    row.appendChild(head);
+    if (!seen[n]) return row;
+    var q = questOf(n), any = false, ul = el('ul', 'log-found');
+    if (q) q.steps.forEach(function (step, i) {
+      if (!q.st.won[i] || !step.win) return;
+      any = true;
+      ul.appendChild(el('li', '', String(step.win)));
+    });
+    if (any) row.appendChild(ul);
+    else row.appendChild(el('p', 'log-none', hookOf(def)));
+    if (def.notYet) {
+      var at = Math.round(Number(def.notYetAt)), met = at > n && at <= N && seen[at];
+      var o = el('p', 'log-open' + (met ? ' met' : ''));
+      o.appendChild(el('span', 'log-open-mark', met ? '✓' : '?'));
+      o.appendChild(el('span', '', String(def.notYet)));
+      if (met) o.appendChild(el('span', 'log-open-at', trf('Taken up on island {0}.', at)));
+      row.appendChild(o);
+    }
+    return row;
+  }
+
+  // "The old model": the ghost's caption, while the island's ghost toggle is on.
+  var ghostFor = '';
+  function syncGhost() {
+    var box = ui.ghost;
+    if (!box) return;
+    var def = defs[active], g = def && def.ghost, p = params[active];
+    var on = !!(g && g.text && p && p.ghost === true && !overview);
+    if (on) list(def.controls).forEach(function (c) { if (c && c.key === 'ghost' && !whenOk(c, p)) on = false; });
+    var key = on ? String(active) : '';
+    box.hidden = !on;
+    if (key === ghostFor) return;
+    ghostFor = key;
+    if (ui.ghostText) ui.ghostText.textContent = on ? String(g.text) : '';
+    if (ui.ghostGo) {
+      var of = on ? Math.round(Number(g.of)) : 0;
+      if (!(of >= 1 && of < active && defs[of])) of = 0;
+      ui.ghostGo.hidden = !of;
+      ui.ghostGo.textContent = '';
+      if (of) {
+        ui.ghostGo.appendChild(el('span', 'open-go-n', String(of)));
+        ui.ghostGo.appendChild(el('span', '', titleFor(of, effLens())));
+        ui.ghostGo.setAttribute('aria-label', trf('Go to {0}', stationName(of)));
+        ui.ghostGo.onclick = function () { goTo(of); };
+      }
     }
   }
 
@@ -4202,6 +4499,8 @@
       var wb = betOf(defs[n]);
       if (wb && bets[n] !== undefined && betSettled(wb, q)) restartAnim(ui.bet, 'pop');
     }
+    var eb = betOf(defs[n]);
+    if (eb && betSettled(eb, q)) enterRecall(n);
     say(all ? trf('Quest done. {0} Island stamped.', String(step.win || '')) : trf('Step {0} done. {1}', i + 1, String(step.win || '')));
     if (all) return;
     // The win line stays long enough to read 22 words (about six seconds), then the next step takes its place.
@@ -4669,6 +4968,8 @@
       if (changed) renderCard();
     }
     if (changed) {
+      notePart(from, n);
+      renderPartNote();
       if (ui.scroll) ui.scroll.scrollTop = 0;
       restart();
       if (voyage.on && !overview) { voyage.tr = null; beginTransition(from, n); showVoyageLine(from); }
@@ -4742,6 +5043,11 @@
     ui.questLabel = $('quest-label');
     ui.questText = $('quest-text');
     ui.bet = $('card-bet');
+    ui.recall = $('card-recall');
+    ui.partNote = $('card-part');
+    ui.ghost = $('card-ghost');
+    ui.ghostText = $('card-ghost-text');
+    ui.ghostGo = $('card-ghost-go');
     ui.met = $('card-met');
     ui.metBody = $('card-met-body');
     ui.open = $('card-open');
@@ -4798,6 +5104,7 @@
     });
 
     loadTicks();
+    loadRecall();
     buildTrail();
     buildMap();
     buildLegend();
@@ -4900,7 +5207,13 @@
     if (ui.voyage) ui.voyage.addEventListener('click', function () { setVoyage(!voyage.on); });
     if (ui.lang) ui.lang.addEventListener('change', function () { setLang(ui.lang.value); });
     list(ui.langBtns).forEach(function (b) { b.addEventListener('click', function () { setLang(b.getAttribute('data-lang')); }); });
-    if (ui.btnMap) ui.btnMap.addEventListener('click', function () { setMap(!mapOpen); });
+    if (ui.btnMap) ui.btnMap.addEventListener('click', function () { setMap(!(mapOpen && mapView === 'map'), 'map'); });
+    ui.btnLog = $('btn-log');
+    ui.logList = $('log-list');
+    ui.mapTitle = $('map-title');
+    ui.mapViews = Array.prototype.slice.call(document.querySelectorAll('[data-mapview]'));
+    if (ui.btnLog) ui.btnLog.addEventListener('click', function () { setMap(!(mapOpen && mapView === 'log'), 'log'); });
+    ui.mapViews.forEach(function (b) { b.addEventListener('click', function () { setMapView(b.getAttribute('data-mapview')); }); });
     if (ui.mapClose) ui.mapClose.addEventListener('click', function () { setMap(false); });
     if (ui.scrim) ui.scrim.addEventListener('click', function () { setMap(false); });
     if (ui.back) ui.back.addEventListener('click', function () { step(-1); });
@@ -5196,7 +5509,7 @@
         if (stepCostFor !== active) { stepCostFor = active; stepCost = oneStep; } else if (simSteps) stepCost += (oneStep - stepCost) * 0.1;
         readoutClock += simDt * simSteps;
         questClock += real;
-        if (questClock >= 0.25) { questClock = 0; checkQuest(); }
+        if (questClock >= 0.25) { questClock = 0; checkQuest(); syncGhost(); }
       }
       if (readoutClock >= 0.125) { readoutClock = 0; renderReadout(); }
       graph.clock += real;
@@ -5367,7 +5680,7 @@
       });
     }
 
-    PW._dbg = { bets: bets, placeBet: placeBet, winStep: winStep, touch: touchControl,
+    PW._dbg = { bets: bets, placeBet: placeBet, recall: recall, recallShift: function (ms) { recallShift += ms; askFor = 0; }, setMap: setMap, winStep: winStep, touch: touchControl,
       renderer: renderer, scene: scene, camera: camera, islands: islands, renderFrame: renderFrame, gfx: gfx, GFX: GFX, setLevel: setLevel,
       shadow: shadow, rig: rig,
       capture: capture, unload: unload, titles: titles, cards: cards, adapt: adapt, adaptRes: adaptRes,

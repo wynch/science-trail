@@ -445,7 +445,7 @@
     var PIV = 4.6;                     // m, height of the pivot
     var H_MAX = 1 / 1000;              // s, largest RK4 step
     var DT_S = 0.05, NSAMP = 3600;     // one separation sample every 0.05 s, three minutes of them
-    var KV = 0.1, ZB = 0.18;
+    var KV = 0.1, ZB = 0.18, ZGH = -0.24;   // ZGH: depth of the old model's ghost, behind both pendulums
     var A = new Float64Array(4), B = new Float64Array(4);   // [θ₁, θ₂, ω₁, ω₂], angles from straight down
     var k1 = new Float64Array(4), k2 = new Float64Array(4), k3 = new Float64Array(4), k4 = new Float64Array(4), tmp = new Float64Array(4);
     var ts = new Float32Array(NSAMP), ls = new Float32Array(NSAMP);
@@ -458,11 +458,36 @@
     var o = new THREE.Vector3(), v = new THREE.Vector3();
     var fitX = [0, 0], fitY = [0, 0];
 
+    // The old model's ghost (island 4): the same double pendulum with its lower arm locked straight, a rigid rod carrying
+    // bob 1 (m1 = M) at l1 = L and bob 2 (m2 = M) at l1 + l2 = 2L from the pivot. A compound pendulum: torque
+    // −g·(m1·l1 + m2·(l1+l2))·sin θ, moment of inertia m1·l1² + m2·(l1+l2)², so
+    // θ'' = −g·(m1·l1 + m2·(l1+l2)) / (m1·l1² + m2·(l1+l2)²) · sin θ = −(3g / 5L)·sin θ = −3.924 s⁻²·sin θ here.
+    var GH_K = G * (M * L + M * 2 * L) / (M * L * L + M * 4 * L * L);   // s⁻²
+    var GQ = new Float64Array(2);      // [θ, ω] of the single pendulum
+    var gh, ghArm, lblGh;
+
     var controls = [
       { key: 'k', label: 'First difference, power of ten', plain: 'Starting gap between the two', lvl: 1, hardMin: -12, hardMax: -1, min: -6, max: -2, step: 1, value: -4, unit: '(10ᵏ rad)' },
       { key: 'angle', label: 'Release angle of both arms', lvl: 1, hardMin: 1, hardMax: 179, min: 20, max: 170, step: 1, value: 120, unit: '°' },
-      { key: 'trace', label: 'Trails of the lower bobs', plain: 'Show the trails', lvl: 2, type: 'toggle', value: true }
+      { key: 'trace', label: 'Trails of the lower bobs', plain: 'Show the trails', lvl: 2, type: 'toggle', value: true },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
     ];
+
+    // One RK4 step of the single pendulum, full sin θ; no allocation.
+    function rk4Ghost(h) {
+      var t0 = GQ[0], w0 = GQ[1];
+      var a1 = -GH_K * Math.sin(t0);
+      var t2 = t0 + 0.5 * h * w0, w2 = w0 + 0.5 * h * a1, a2 = -GH_K * Math.sin(t2);
+      var t3 = t0 + 0.5 * h * w2, w3 = w0 + 0.5 * h * a2, a3 = -GH_K * Math.sin(t3);
+      var t4 = t0 + h * w3, w4 = w0 + h * a3, a4 = -GH_K * Math.sin(t4);
+      GQ[0] = t0 + h / 6 * (w0 + 2 * w2 + 2 * w3 + w4);
+      GQ[1] = w0 + h / 6 * (a1 + 2 * a2 + 2 * a3 + a4);
+    }
+    function poseGhost() {
+      var th = GQ[0];
+      ghArm.rotation.z = th;
+      lblGh.position.set(2 * L * Math.sin(th) + (Math.sin(th) >= 0 ? 0.95 : -0.95), PIV - 2 * L * Math.cos(th) - 0.2, ZGH);
+    }
 
     // The full equations of motion for equal masses and equal arms, solved for the two angular accelerations.
     function deriv(q, out) {
@@ -540,6 +565,9 @@
       s.E0 = energy(A);
       s.Eref = s.E0 + 3 * M * G * L;     // energy above hanging at rest: the natural scale for the drift
       s.drift = 0;
+      GQ[0] = a; GQ[1] = 0;              // the ghost: released from the upper arm's angle, at rest
+      gh.visible = !!p.ghost;
+      poseGhost();
       trA.clear(); trB.clear();
       measure();
       sample();
@@ -586,6 +614,10 @@
       },
       notYet: 'Can the number of animals in a forest jump about as wildly as these pendulums, never settling into a pattern?',
       notYetAt: 49,
+      ghost: {
+        of: 4,
+        text: 'The pale pendulum is the same arm with its joint locked. Its energy alone fixes its swing, so it repeats for ever and two copies would stay together. Free the joint and energy is no longer enough.'
+      },
       build: function (g) {
         var dark = PW.mat(C.slate, { rough: 0.8, emissive: 0.1 });
         var steel = PW.mat(C.steel, { rough: 0.45, metal: 0.5 });
@@ -636,6 +668,27 @@
         g.add(lblA, lblB, lblSep);
         this.anchors = { bobA: pa.bob2, bobB: pb.bob2, base: base };   // voyage: what travels on
 
+        // The old model's ghost: pale dashed rod with both bobs on it, locked straight; hidden unless the toggle is on.
+        gh = new THREE.Group();
+        gh.visible = false;
+        ghArm = new THREE.Group();
+        ghArm.position.set(0, PIV, ZGH);
+        var rodGeo = new THREE.BufferGeometry();
+        rodGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0, -2 * L, 0]), 3));
+        var ghRod = new THREE.Line(rodGeo, new THREE.LineDashedMaterial({
+          color: C.paper, dashSize: 0.14, gapSize: 0.1, transparent: true, opacity: 0.9
+        }));
+        ghRod.computeLineDistances();
+        var ghMat = PW.mat(C.paper, { emissive: 0.25, rough: 0.6, opacity: 0.4 });
+        ghMat.depthWrite = false;
+        var ghBob1 = ball(0.15, ghMat), ghBob2 = ball(0.17, ghMat);
+        ghBob1.position.set(0, -L, 0);
+        ghBob2.position.set(0, -2 * L, 0);
+        ghArm.add(ghRod, ghBob1, ghBob2);
+        lblGh = PW.label('single pendulum', { h: 0.22, color: css(C.paper) });
+        gh.add(ghArm, lblGh);
+        g.add(gh);
+
         reset(defaults(controls));
       },
       reset: reset,
@@ -643,9 +696,11 @@
         if (p.angle !== s.angle || p.k !== s.k) { reset(p); return; }
         if (!p.trace && s.trace) { trA.clear(); trB.clear(); }
         s.trace = !!p.trace;
+        gh.visible = !!p.ghost;
         if (!(dt > 0)) { draw(); return; }
         var n = Math.ceil(dt / H_MAX), h = dt / n;
-        for (var i = 0; i < n; i++) { rk4(A, h); rk4(B, h); }
+        for (var i = 0; i < n; i++) { rk4(A, h); rk4(B, h); rk4Ghost(h); }
+        poseGhost();
         s.T += dt;
         s.drift = (energy(A) - s.E0) / s.Eref;
         measure();
@@ -727,7 +782,7 @@
         ],
         hood: {
           model: String.raw`Two identical double pendulums: arms \(l = 1.5\) m, bobs \(m = 1\) kg, \(g = 9.81\ \mathrm{m/s^2}\), rigid massless arms, no friction. State \((\theta_1,\theta_2,\omega_1,\omega_2)\), angles from straight down, \(\Delta = \theta_1-\theta_2\). The code uses the equations solved for the accelerations: \(\dot\omega_1 = [-3g\sin\theta_1 - g\sin(\theta_1-2\theta_2) - 2l\sin\Delta\,(\omega_2^2+\omega_1^2\cos\Delta)]/[l(3-\cos2\Delta)]\) and \(\dot\omega_2 = 2\sin\Delta\,[2l\omega_1^2 + 2g\cos\theta_1 + l\omega_2^2\cos\Delta]/[l(3-\cos2\Delta)]\). Pendulum 1 starts at rest with both arms at the release angle; pendulum 2 has both angles larger by \(\delta_0 = 10^k\) rad.`,
-          method: String.raw`Classical fourth-order Runge–Kutta in double precision. Each frame is cut into equal substeps of at most 1 ms, so about 1,000 steps per second, and the motion runs in real time. Both pendulums take identical steps. Nothing is clamped or rescaled and no random numbers are used. Moving either slider restarts both from rest.`,
+          method: String.raw`Classical fourth-order Runge–Kutta in double precision. Each frame is cut into equal substeps of at most 1 ms, so about 1,000 steps per second, and the motion runs in real time. Both pendulums take identical steps. Nothing is clamped or rescaled and no random numbers are used. Moving either slider restarts both from rest. The pale single pendulum of "Show the old model" is the same arm with its joint locked, 1 kg at 1.5 m and 1 kg at 3 m on one rigid rod, so \(\ddot\theta = -\frac{3g}{5l}\sin\theta = -3.924\ \mathrm{s^{-2}}\sin\theta\); it starts at rest at the release angle, takes the same RK4 substeps of at most 1 ms, and is stepped whether shown or not.`,
           observables: String.raw`Every 0.05 s the code takes \(\delta = \sqrt{\Delta\theta_1^2+\Delta\theta_2^2}\), each difference wrapped into \((-\pi,\pi]\), and stores \(\log_{10}\delta\) with a floor of \(10^{-12}\); the graph is that series, at most 3,600 samples. λ is the slope of a running least-squares line through \(\ln\delta\) against \(t\), over every sample from \(t = 0\) until \(\delta\) first reaches 0.5 rad; then it is frozen. It is shown after 20 samples. "Lower arms apart" is \(|\Delta\theta_2|\), wrapped; the 1 rad time is its first crossing. Energy drift is the change in the energy of pendulum 1 divided by its energy above hanging at rest.`,
           units: String.raw`SI and real time, with no scaling. The velocity arrows on the lower bobs are 0.1 m per m/s. The trails take a point every second frame.`,
           limits: String.raw`λ here is a finite-time slope along one trajectory, start-up included. It is not the Lyapunov exponent proper, which is a long-time average found by rescaling the gap again and again (Benettin and others 1980), and it changes with the release angle. Below about 60° the two runs do not part in minutes of watching, and the fit only averages slow growth that is not exponential. After the runs part, each is still a fair sample of the motion, but neither is the true future of its start: rounding at \(10^{-16}\) is amplified in the same way. No friction, no air, no bending of the arms.`,
