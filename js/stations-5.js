@@ -833,6 +833,18 @@
           ['Average |m| (' + how + ')', st.cnt > 0 ? fmt(st.sumAbs / st.cnt, 3) : 'settling…']
         ];
       },
+      // Thermometer and shares: T on the slider's typed range (0.05 to 50 J/k), and the share of tiles pointing the
+      // minority way on the live board, (1 − |m|)/2 from the magnetisation counted this frame.
+      tools: {
+        heat: function (p) {
+          var T = clamp(num(p.T, 2.27), 0.05, 50), minor = (1 - Math.min(1, Math.abs(st.m))) / 2;
+          return {
+            t: clamp((T - T_MIN) / (T_MAX - T_MIN), 0, 1),
+            share: minor,
+            note: 'T = ' + PW.fmt(T, 2) + ' (' + PW.fmt(T / TC, 2) + ' T_c) · ' + PW.fmt(100 * minor, 0) + ' % of tiles in the minority'
+          };
+        }
+      },
       panel: {
         title: 'Magnetisation against temperature',
         draw: function (ctx, w, h, p) {

@@ -992,6 +992,15 @@
     var mesh, tFill, tMark, tLabel, nNeedle, topLabel, barMesh, barL, barR, barLabel, gMark, gLabel;
     var cols = [];
     var uX = new Float32Array(120), uY = new Float32Array(120);
+    // Tools on the card: the same cut and shifted pair energy as the scene, built once (it depends on no control).
+    var hillCurve = [], hillOut = { curve: hillCurve, ball: RMIN, level: 0, range: [-1.25, 1.5], note: '' }, heatOut = { t: 0, share: 0, note: '' };
+    (function () {
+      for (var i = 0; i < 100; i++) {
+        var r = 0.9 + (RC - 0.9) * i / 99, i6 = Math.pow(r, -6);
+        hillCurve.push([r, 4 * i6 * (i6 - 1) - UC]);
+      }
+      hillCurve.push([3.0, 0]);                      // zero beyond the cut-off
+    })();
 
     var controls = [
       { key: 'T', label: 'Temperature T*', plain: 'Heat', lvl: 1, min: 0.1, max: 2, hardMin: 0.02, hardMax: 5, step: 0.01, value: 0.7, unit: 'ε/k' },
@@ -1213,6 +1222,30 @@
       ghost: {
         of: 8,
         text: 'The pale dashed mark counts the neighbours of atoms that never pull, as in Heat. Hot and thin, the mint needle sits near it. Cooled, real atoms gather into drops and crystals, and the needle climbs far above.'
+      },
+      tools: {
+        // Hill: U(r) as the code runs it (cut at 2.5σ, shifted). Ball: the first peak of g(r), by the same rule as the
+        // graph's crystal ticks (else r_min). Level: the well floor plus the mean kinetic energy per atom, k·T* in two dimensions.
+        hill: function () {
+          var i, peak = 0, ip = 0;
+          for (i = 0; i < GR_N; i++) if (gS[i] > peak) { peak = gS[i]; ip = i; }
+          var found = peak > 1.2 && ip * GR_DR > 0.9 && ip * GR_DR < 1.4;
+          var floor = -1 - UC, T = Math.max(st.Tk, 0);
+          hillOut.ball = found ? (ip + 0.5) * GR_DR : RMIN;
+          hillOut.level = Math.min(floor + T, 1.5);
+          hillOut.note = (found ? 'Neighbours near ' : 'No clear neighbours; well floor at ') + PW.fmt(hillOut.ball, 2) +
+            'σ · motion ' + PW.fmt(T, 2) + ' ε';
+          return hillOut;
+        },
+        // Heat: the Heat slider on its typed range, and the share of atoms with 0 or 1 neighbours within 1.5σ (blue, "gas").
+        heat: function (p) {
+          var T = clamp(num(p.T, 0.7), 0.02, 5), free = 0;
+          for (var i = 0; i < N; i++) if (nb[i] <= 1) free++;
+          heatOut.t = clamp((T - 0.1) / 1.9, 0, 1);
+          heatOut.share = free / N;
+          heatOut.note = 'T* = ' + PW.fmt(T, 2) + ' · ' + PW.fmt(100 * free / N, 0) + ' % of atoms are free';
+          return heatOut;
+        }
       },
       build: function (g) {
         var i, z = 0.3;

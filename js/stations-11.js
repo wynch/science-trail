@@ -482,6 +482,9 @@
     var Y_UP = new THREE.Vector3(0, 1, 0), v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), sc = new THREE.Vector3();
     var q1 = new THREE.Quaternion(), qI = new THREE.Quaternion(), m4 = new THREE.Matrix4();
     var tint = new THREE.Color(), cCoral = new THREE.Color(C.coral), tv = [0, 0, 0];
+    var hillCurve = [], hillKind = null;
+    for (var hk = 0; hk < 91; hk++) hillCurve.push([0, 0]);
+    var hillOut = { curve: hillCurve, ball: 0, level: undefined, note: '' };
 
     // Mirror data for a molecule in its resting shape: is it handed, and where does a turn about the vertical fit best?
     function mirrorInfo(m) {
@@ -945,6 +948,21 @@
         if (changed(p)) configure(p);
         if (dt > 0) { s.T += dt; s.ang = (s.ang + 0.3 * dt) % TAU; }
         turn();
+      },
+      // Hill and ball: the torsion energy V(φ) of the molecule's turning bond, every 4° from 0 to 360°, the ball at the present twist
+      // (the resting shape when the mirror copy is on), the dashed level at RT. Molecules with no turning bond get a flat line.
+      tools: {
+        hill: function () {
+          var kind = s.m.torsion || '';
+          if (kind !== hillKind) {
+            hillKind = kind;
+            for (var i = 0; i < 91; i++) { hillCurve[i][0] = 4 * i; hillCurve[i][1] = kind ? torsionE(kind, 4 * i) : 0; }
+          }
+          hillOut.ball = kind ? s.phi : 0;
+          hillOut.level = kind ? RT : undefined;
+          hillOut.note = kind ? 'Twist ' + PW.fmt(s.phi, 0) + '° costs ' + PW.fmt(s.E, 1) + ' kJ/mol' : 'No twist here';
+          return hillOut;
+        }
       },
       readout: function () {
         // The two rows a beginner reads first lead: what the twist costs (when the molecule has one), then handedness.

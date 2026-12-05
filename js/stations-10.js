@@ -54,6 +54,13 @@
     return (x < 0 ? '−' : '') + parts[0] + '×10' + sup;
   }
   // A share between 0 and 1 as a percentage that stays readable right up to the ends.
+  // For a sentence that is translated: a share too small to print plainly is said in words, never with an exponent.
+  function pctPlain(x) {
+    if (!(x === x)) return '–';
+    if (x < 0.001) return x <= 0 ? '0 %' : 'under 0.1 %';
+    if (x > 0.999) return x >= 1 ? '100 %' : 'over 99.9 %';
+    return fmt(100 * x, 1) + ' %';
+  }
   function pct(x) {
     if (!(x === x)) return '–';
     if (x <= 0) return '0 %';
@@ -368,6 +375,15 @@
       notYet: 'This island says where a reaction ends up, but not how long it takes to get there.',
       notYetAt: 35,
       explore: { title: 'Reactions that stop halfway' },
+      // Heat: the temperature on its typed range, and the share at balance on the higher platform, by the island's own K.
+      tools: {
+        heat: function (p) {
+          var dH = clamp(num(p.dH, -10), -40, 40), dS = clamp(num(p.dS, -20), -100, 100), T = clamp(num(p.T, 300), 100, 2000);
+          var x = shareB(lnK(dH, dS, T)), up = dH > 0 ? x : dH < 0 ? 1 - x : x;
+          return { t: clamp((T - 200) / 800, 0, 1), share: up,
+            note: PW.fmt(T, 0) + ' K · ' + pctPlain(up) + (dH === 0 ? ' on platform B (both level)' : ' on the upper platform') };
+        }
+      },
       level: 'Second-year university',
       law: 'K = e^(−ΔG°/RT)',
       text: 'Three hundred molecules hop between two forms, A and B. The platform heights differ by the heat of reaction, and the widths show how many states each form has. The hops never stop. Balance comes when as many go one way as the other: the lowest point of the Gibbs energy.',
@@ -682,6 +698,11 @@
     var m4 = new THREE.Matrix4(), o = new THREE.Vector3(), v = new THREE.Vector3();
     var colA = new THREE.Color(C.amber), colB = new THREE.Color(C.sky);
     var dpool = [];
+    // Tools on the card: the hill's curve and up to 12 balls, rewritten in place.
+    var hillCurve = [], hillBalls = [], BALL_STEP = 17;
+    for (var hc = 0; hc < NC; hc++) hillCurve.push([X_L + (X_R - X_L) * hc / (NC - 1), 0]);
+    for (hc = 0; hc < 12; hc++) hillBalls.push(0);
+    var hillOut = { curve: hillCurve, ball: hillBalls, note: '' };
 
     var controls = [
       { key: 'Ea', label: 'Barrier height Eₐ', plain: 'Height of the hill', lvl: 1, min: 20, max: 120, step: 1, value: 75, unit: 'kJ/mol' },
@@ -901,6 +922,23 @@
       controls: controls,
       ghost: { of: 34,
         text: 'The pale dashed marks show where the mix ends up, by the rule of island 34. A taller hill does not move them. It only changes how long the wait is, from a second to years.' },
+      tools: {
+        // Hill: energy(x, Ea) along the path, kJ/mol, with the barrier the reaction now uses (lowered by the catalyst
+        // if it is on); products 20 kJ/mol lower. Balls: 12 fixed molecules (every 17th), where the scene draws them now.
+        hill: function (p) {
+          var Ea = clamp(num(p.Ea, 75), 20, 120), E = Ea - lowering(Ea, clamp(num(p.cat, 0), 0, 40));
+          for (var i = 0; i < NC; i++) hillCurve[i][1] = energy(hillCurve[i][0], E);
+          for (i = 0; i < 12; i++) hillBalls[i] = clamp(cx[i * BALL_STEP], X_L, X_R);
+          hillOut.note = 'Hill ' + PW.fmt(E, 0) + ' kJ/mol high';
+          return hillOut;
+        },
+        // Heat: the temperature on its typed range, and the share with energy above the barrier, e^(−Ea/RT).
+        heat: function (p) {
+          var Ea = clamp(num(p.Ea, 75), 20, 120), E = Ea - lowering(Ea, clamp(num(p.cat, 0), 0, 40));
+          var T = clamp(num(p.T, 300), 150, 1500), f = Math.exp(-E * 1000 / (R_GAS * T));
+          return { t: clamp((T - 250) / 350, 0, 1), share: f, note: PW.fmt(T, 0) + ' K · ' + pctPlain(f) + ' can cross the hill' };
+        }
+      },
       build: function (g) {
         var dark = PW.mat(C.ink, { rough: 0.9 }), i;
         var plinth = at(g, box(X_R - X_L + 0.5, Y_FLOOR, 2 * ZH + 1.3, dark), 0, Y_FLOOR / 2, 0.15);

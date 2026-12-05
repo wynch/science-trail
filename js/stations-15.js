@@ -1664,10 +1664,11 @@
     var share = [0, 0, 0, 0];
     var s = { mode: '', mu: 0, L: 0, sigma: 0, acc: 0, gen: 0, x0: 1, errs: 0, avg: 1, vr: 0, dwell: 0, wn: 0, gn: 0, gi: 0,
       thS: 0, thE: 0, theory: 0, copyT: 0, copyK: 0, reb: 0, t: 0, lab: 0,
-      round: 0, broken: 0, rate: 0, total: 0, healthy: 0, healthyShown: 0, hn: 0, hstride: 1, hnext: 0 };
+      round: 0, broken: 0, rate: 0, total: 0, healthy: 0, healthyShown: 0, hn: 0, hstride: 1, hnext: 0,
+      ghost: false, gOld: 1 };    // ghost: the old model is on show (quasispecies only); gOld: its master share
     var built = false;
     var strands, cellMesh, rowM, rowC, motes, moteV, gRows, gCyc, balls = [], arrows = [];
-    var lblMaster, lblCopy, lblState, lblKey, lblCyc;
+    var lblMaster, lblCopy, lblState, lblKey, lblCyc, lblGhost;
     var m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), axis = new THREE.Vector3(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
     var o3 = new THREE.Vector3(), v3 = new THREE.Vector3(), tint = new THREE.Color();
     var cMint = new THREE.Color(C.mint), cAmber = new THREE.Color(C.amber), cCoral = new THREE.Color(C.coral);
@@ -1681,9 +1682,15 @@
       { key: 'L', label: 'Sequence length L', plain: 'Length of the message', lvl: 1, min: 10, max: 100, step: 1, value: 40, unit: 'positions' },
       { key: 'sigma', label: 'The master is copied σ times as fast', plain: 'Head start of the best strand', lvl: 2, min: 1.5, max: 20, hardMin: 1.05, hardMax: 100, step: 0.5, value: 5, unit: '×' },
       { key: 'hyper', label: 'Hypercycle with a parasite (open pool)', plain: 'Three helpers in a ring, with a cheat', lvl: 2, type: 'toggle', value: false },
-      { key: 'cells', label: 'Put the hypercycle in dividing compartments (stochastic corrector)', plain: 'Put the ring inside dividing bubbles', lvl: 2, type: 'toggle', value: false }
+      { key: 'cells', label: 'Put the hypercycle in dividing compartments (stochastic corrector)', plain: 'Put the ring inside dividing bubbles', lvl: 2, type: 'toggle', value: false },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1, when: { hyper: false, cells: false } }
     ];
     function modeOf(p) { return p.cells ? 'cells' : p.hyper ? 'pool' : 'quasi'; }
+    // The old model's ghost: island 48's selection with perfect copying, p′ = p·σ/(1 + p(σ − 1)), run from this
+    // pool's start (pure master) with the same σ and L. It never leaves p = 1 for any σ > 1, which is the
+    // balance (σq^L − 1)/(σ − 1) above with μ = 0: the same formula with the errors switched off.
+    function selectionOnly(L, sigma) { return masterShare(0, L, sigma); }
+    var GDASH = [5, 4];
     function readMu(p) { return clamp(Math.pow(10, clamp(num(p.mu, -2), -3.3, -0.7)), 0.0005, 0.2); }
     function readL(p) { return clamp(Math.round(num(p.L, 40)), 10, LMAX); }
     function readSigma(p) { return clamp(num(p.sigma, 5), 1.05, 100); }     // the slider runs from 1.5 to 20; typed values may go further
@@ -1706,6 +1713,7 @@
       noiseCloud(L, noise);
       s.thS = thresholdSimple(L, sigma); s.thE = thresholdExact(L, sigma);
       s.theory = masterShare(mu, L, sigma);
+      s.gOld = selectionOnly(L, sigma);
       if (fresh || newL) {
         for (k = 0; k < W; k++) { pop[k] = 0; cloud[k] = 0; }
         pop[0] = NPOP; cloud[0] = 1;
@@ -1931,6 +1939,7 @@
           ? (pop[0] > 0 ? 'Below the threshold: the master holds ' + pct(s.x0) : 'The master is lost: no copy of it is left')
           : 'Past the threshold: the message is lost');
         setText(lblKey, 'Mint: the master. Towards coral: more errors');
+        if (s.ghost) setText(lblGhost, 'Perfect copying (island 48): the master would hold ' + pct(s.gOld));
       } else {
         var cellsOn = s.mode === 'cells';
         if (cellsOn) setText(lblState, 'Round ' + fmt(s.round, 0) + ': cycle whole in ' + s.healthyShown + ' of ' + SHOWN + ' cells');
@@ -1980,6 +1989,8 @@
       law: 'σ·(1 − μ)^L > 1  ⇒  L < ln σ / μ',
       text: 'Each strand is a molecule that gets copied. Mint strands carry the master sequence, which is copied fastest; every copying error shades a strand towards coral. Raise the error rate and the master share falls. Past a sharp threshold the message melts into noise. In this model, that caps a genome\'s length.',
       controls: controls,
+      ghost: { of: 48,
+        text: 'The pale dashed line is the master\'s share with perfect copying (island 48): the whole pool. With very careful copying the two nearly agree; as errors grow the real share falls away, and past the threshold it vanishes.' },
       build: function (g) {
         var i, j, e;
         // The basin: a rock plinth, a rim, and a body of water drawn tall so the strands in it can be seen from the side.
@@ -2096,6 +2107,9 @@
 
         lblKey = text(g, '', 0, 0.98, 4.6, 0.2, css(C.steel));
         lblState = text(g, '', 0, 0.6, 4.6, 0.24);
+        // The old model's ghost in the scene: one paper label, hidden unless its toggle is on.
+        lblGhost = text(g, '', 0, 1.34, 4.6, 0.2, rgba(C.paper, 0.75));
+        lblGhost.visible = false;
         // Voyage: the strands are instanced, so the water and the rim of the pool travel on, and in the hypercycle
         // modes also the first member of the cycle and the parasite.
         this.anchors = function () {
@@ -2122,6 +2136,8 @@
           var mu = readMu(p), L = readL(p), sg = readSigma(p);
           if (mu !== s.mu || L !== s.L || sg !== s.sigma) tuneQuasi(mu, L, sg, false);
         }
+        var gh = !!p.ghost && s.mode === 'quasi';
+        if (gh !== s.ghost) { s.ghost = gh; lblGhost.visible = gh; s.lab = 0; }
         if (!(dt > 0)) { drawStrands(0); labels(0); return; }
         s.t += dt;
         if (s.mode === 'quasi') {
@@ -2174,8 +2190,8 @@
       },
       panel: {
         title: 'Master share against error rate',
-        draw: function (ctx, w, h) {
-          var i, k, t, ax;
+        draw: function (ctx, w, h, p) {
+          var i, k, t, ax, gh = s.ghost && !!(p && p.ghost);
           if (s.mode !== 'quasi') {
             var cellsOn = s.mode === 'cells', n = s.hn, xs = hT.subarray(0, n), xmax = Math.max(100, niceCeil(s.round));
             ax = PW.axes(ctx, w, h, { xmin: 0, xmax: xmax, ymin: 0, ymax: 1, xLabel: 'copying rounds', yLabel: 'share of the molecules', xTicks: 4, yTicks: 4 });
@@ -2192,7 +2208,14 @@
             return;
           }
           var wL = Math.round(w * 0.6), L = s.L;
-          ax = PW.axes(ctx, wL, h, { xmin: -3.5, xmax: -0.5, ymin: 0, ymax: 1, xLabel: 'log₁₀ of the error rate μ', yLabel: 'share that is the master', xTicks: 3, yTicks: 4 });
+          // With the ghost on the frame reaches 1.25, so that its line at 1 does not lie on the frame's top edge.
+          ax = PW.axes(ctx, wL, h, { xmin: -3.5, xmax: -0.5, ymin: 0, ymax: gh ? 1.25 : 1, xLabel: 'log₁₀ of the error rate μ', yLabel: 'share that is the master', xTicks: 3, yTicks: gh ? 5 : 4 });
+          if (gh) {
+            // The old model's ghost: island 48's selection with perfect copying, the same at every μ.
+            var yg = ax.Y(s.gOld);
+            seg(ctx, ax.x0, yg, ax.x1, yg, rgba(C.paper, 0.6), 1.5, GDASH);
+            note(ctx, 'perfect copying (island 48)', ax.x0 + 6, yg - 8, rgba(C.paper, 0.75));
+          }
           for (i = 0; i < NCV; i++) { cvx[i] = -3.5 + 3 * i / (NCV - 1); cvy[i] = masterShare(Math.pow(10, cvx[i]), L, s.sigma); }
           PW.plotLine(ctx, ax, cvx, cvy, css(C.amber), 2.2);
           var xc = Math.log(s.thE) / Math.LN10;
@@ -2205,6 +2228,11 @@
           seg(ctx, ax.X(xm), ax.Y(clamp(s.avg - sd, 0, 1)), ax.X(xm), ax.Y(clamp(s.avg + sd, 0, 1)), css(C.white), 2);
           dot(ctx, ax.X(xm), ax.Y(s.x0), 2, css(C.mint));
           dot(ctx, ax.X(xm), ax.Y(s.avg), 4.5, css(C.white), true);
+          if (gh) {
+            // Where the old model puts this μ, joined to the real average by a dashed gap.
+            if (ax.Y(s.avg) - ax.Y(s.gOld) > 12) seg(ctx, ax.X(xm), ax.Y(s.gOld) + 4, ax.X(xm), ax.Y(s.avg) - 5, rgba(C.paper, 0.45), 1, GDASH);
+            dot(ctx, ax.X(xm), ax.Y(s.gOld), 4, rgba(C.paper, 0.8), true);
+          }
           // Inset: how the molecules spread over the number of errors, against pure noise.
           var top = 0.02;
           for (k = 0; k <= L; k++) { cloudF[k] = cloud[k]; top = Math.max(top, pop[k] / NPOP, noise[k], cloud[k]); }
@@ -2272,7 +2300,7 @@
             'Hypercycle: three members and a parasite. A template and a second molecule meet at random. Member i is copied only if the second is member i − 1, and then half the time; the parasite is copied every time it meets member 1; one copy in a hundred of member 2 comes out as a parasite. Open pool: 240 molecules, each copy replacing a random one. Compartments: 60 cells that start with 4 of each member; a copy stays in its cell; at 24 molecules the cell splits by coin tosses and one daughter overwrites another cell picked at random.'
           ],
           method: 'Quasispecies: 6 generations per screen second, a generation being 3,000 Moran steps. The white theory curve in the inset is the quasispecies map, iterated 6 times a frame until it settles on its leading eigenvector. After a change of μ or σ the pool is left as it is; a change of L starts again from pure master. Hypercycle: 10 rounds per second in the pool (a round is 240 tries) and 3 per second in the compartments (a round is one try per molecule, with the cell chosen in proportion to its size). The pool starts with 80 of each member and no parasite.',
-          observables: 'Master share "now" is the count of error-free molecules over 3,000. The average and its ± are a running mean and spread that start 25 generations after a change and settle to a memory of 60 generations. Theory is (σq^L − 1)/(σ − 1), which leaves out copies that mutate back. The threshold is given as ln σ/L and exactly as 1 − σ^(−1/L). "Lost" means μ is below the threshold yet no master is left. Grey dots on the graph mark where the pool sat before each change of μ, if it had stayed 55 generations. Hypercycle: the shares of the four types; the cycle is whole while all three members exist (pool), or in each cell that holds all three; copies per try is smoothed over about three rounds.',
+          observables: 'Master share "now" is the count of error-free molecules over 3,000. The average and its ± are a running mean and spread that start 25 generations after a change and settle to a memory of 60 generations. Theory is (σq^L − 1)/(σ − 1), which leaves out copies that mutate back. The threshold is given as ln σ/L and exactly as 1 − σ^(−1/L). "Lost" means μ is below the threshold yet no master is left. The old model\'s ghost (dashed paper line and ring, quasispecies only) is island 48\'s selection with perfect copying, p′ = p·σ/(1 + p(σ − 1)), run with this σ from the pool\'s pure-master start; it stays at a share of 1 at every μ, which is (σq^L − 1)/(σ − 1) with μ = 0. Grey dots on the graph mark where the pool sat before each change of μ, if it had stayed 55 generations. Hypercycle: the shares of the four types; the cycle is whole while all three members exist (pool), or in each cell that holds all three; copies per try is smoothed over about three rounds.',
           units: 'Time is counted in generations (one copy per molecule) or rounds (one try per molecule); no chemical time scale is implied. Of the 3,000 molecules 240 are drawn, in proportion to the error classes; of the 60 compartments 20 are drawn, with their real contents. The two long rows overhead show the master and one molecule picked at random, with its errors marked at random positions: the model tracks how many errors a strand has, not where they are.',
           limits: 'The landscape has one peak: every sequence but the master is equally poor, which is what makes the threshold sharp (see Theory). Two letters, not four. Growth is exponential, with no strands stuck to their templates. The pool is finite, so close to the threshold the master can be lost by chance at a μ a little below the formula\'s. The hypercycle has three members, one kind of parasite and rates chosen so that the open pool fails within a few hundred rounds. The number of compartments is fixed, and a cell dies only by being overwritten.',
           open: 'No RNA enzyme has yet been shown to copy itself in a self-sustaining cycle. Pairs of RNA enzymes that build each other (Lincoln and Joyce, 2009), polymerase ribozymes that copy longer and longer templates (Attwater, Wochner and Holliger, 2013), and a 45-letter ribozyme that made its complementary strand and a copy of itself, in separate reactions and at low yield (Gianni and co-workers, 2026), come closer. How copying without enzymes could have been accurate enough for the first genes, and how the chemistry of the early Earth gathered the building blocks in one place, are both open.',

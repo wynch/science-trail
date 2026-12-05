@@ -1040,11 +1040,13 @@
         { value: 's25', label: '25 beads (best −8)' }, { value: 's36', label: '36 beads (best −14)' }] },
       { key: 'T', label: 'Temperature', lvl: 1, min: 0.1, max: 2, hardMin: 0.05, hardMax: 3, step: 0.05, value: 0.5, unit: 'ε/k_B' },
       { key: 'unfold', label: 'Unfold: stretch the chain out', lvl: 1, type: 'button' },
-      { key: 'anneal', label: 'Cool slowly from 1.5 to 0.2', lvl: 2, type: 'toggle', value: false }
+      { key: 'anneal', label: 'Cool slowly from 1.5 to 0.2', lvl: 2, type: 'toggle', value: false },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
     ];
     var st = { seq: '', known: -9, clicks: 0, anneal: false, annT: 0, Teff: 0.5, Tslide: 0.5, acc: 0, s: 0.3, cx: GMID, cy: GMID,
       rg: 0, eShow: 0, eMean: 0, snapE: 0, snapT: 0, bestAt: -1, lab: 0, mps: MOVE_RATE, tps: 0, clock: 0, hnext: 0, hn: 0, hhead: 0, compact: false, ymax: 0.5,
-      balled: false, opened: false };                // quest latches: the chain has folded into a ball; then heat has opened it
+      balled: false, opened: false,                  // quest latches: the chain has folded into a ball; then heat has opened it
+      ghost: false };                                // the old model's ghost is shown
     var px = new Float32Array(NCH), py = new Float32Array(NCH);
     var snx = new Int16Array(NCH), sny = new Int16Array(NCH);
     var hT = new Float32Array(HN), hE = new Float32Array(HN), hB = new Float32Array(HN);
@@ -1052,10 +1054,20 @@
     var visits = new Float64Array(NCH + 1), dpool = [];
     var built = false, beads, bonds, conLine, gridLine, gBeads, gBonds, gCon, therm, egauge;
     var labSeq, labState, labT, labE, labGhost, labKnown, coreArrow, coreLabel;
+    var oldG;                                        // the old model's ghost: a dashed mark on the energy gauge, with its label
+    var hillPts = [], hillOut = { curve: [], ball: 0, note: '' }, heatOut = { t: 0, share: 0, note: '' };
     var colH = new THREE.Color(C.amber), colP = new THREE.Color(C.sky);
     var o3 = new THREE.Vector3(), v3 = new THREE.Vector3();
 
     function seqOf(p) { return SEQS[p.seq] ? p.seq : 's20'; }
+    // The old model's ghost: island 18's flip rule on units that are not tied into a chain. Each contact is then a
+    // free two-state unit, formed (−ε) or broken (0), flipped with min(1, e^(−ΔE/T)); in the long run the share
+    // formed is the two-state Boltzmann share. ε = 1, k_B = 1 as everywhere on this island.
+    function freeShare(T) { return 1 / (1 + Math.exp(-1 / T)); }
+    // Weight of the recent moves spent at k contacts: the right-hand graph's six-second tally, plus one move for
+    // the fold the chain is in now, so the tally is never empty.
+    function weightAt(k) { return visits[k] + (k === -F.E ? 1 : 0); }
+    function topContacts() { return Math.max(1, -st.known, -F.best); }
     function squareRg(n) { return Math.sqrt((n - 1) / 6); }      // a filled square of n beads
     // Write one stick from (x0, y0) to (x1, y1), thickness t, into an instanced box mesh.
     function stick(arr, i, x0, y0, x1, y1, z, t) {
@@ -1155,6 +1167,8 @@
       therm.set(st.Teff / 2, st.Tslide / 2);
       therm.mark.visible = st.anneal;
       egauge.set(1 - st.eShow / st.known, 1 - F.best / st.known);
+      if (oldG.visible !== st.ghost) oldG.visible = st.ghost;
+      if (st.ghost) oldG.position.y = GA_Y + (1 - freeShare(st.Teff)) * GA_H;
       coreArrow.visible = coreLabel.visible = st.compact;
       if (dt > 0 && (st.lab -= dt) > 0) return;
       st.lab = 0.15;
@@ -1205,6 +1219,7 @@
       st.anneal = !!p.anneal;
       st.clicks = p.unfold | 0;
       st.acc = 0; st.lab = 0;
+      st.ghost = !!p.ghost;
       st.balled = false; st.opened = false;
       st.mps = MOVE_RATE; st.tps = 0;                // the smoothed "moves per second" start afresh, so a seeded run replays exactly
       st.ymax = 0.5;
@@ -1236,6 +1251,35 @@
       law: 'E = −ε × (H–H contacts)',
       text: 'A protein is a chain of beads. Amber beads (H) avoid water; blue beads (P) like it. Each pair of amber beads that touch lowers the energy by ε. Random moves, taken more readily when they lower the energy, fold the chain around an amber core. Cool it slowly to find the best fold.',
       controls: controls,
+      ghost: { of: 18,
+        text: 'The pale dashed mark shows the energy if each contact were a free two-state unit flipped by the same rule. Cold, the two agree. Warmer, the chain loses its contacts far sooner: open shapes vastly outnumber folded ones.' },
+      tools: {
+        // Hill and ball: the free energy against the number of H–H contacts, −T·ln(share of the recent moves spent
+        // at that count), measured from the lowest; counts visited less than once in 10,000 moves sit on the ceiling.
+        hill: function () {
+          var n = topContacts(), T = st.Teff, k, top = 0, w, here = clamp(-st.snapE, 0, n), fHere = 0;
+          for (k = 0; k <= n; k++) { w = weightAt(k); if (w > top) top = w; }
+          while (hillPts.length <= n) hillPts.push([hillPts.length, 0]);
+          hillOut.curve.length = n + 1;
+          for (k = 0; k <= n; k++) {
+            hillPts[k][1] = -T * Math.log(Math.max(weightAt(k) / top, 1e-4));
+            hillOut.curve[k] = hillPts[k];
+          }
+          fHere = hillPts[here][1] + 0;              // + 0: never a minus zero in the note
+          hillOut.ball = here;
+          hillOut.note = PW.fmt(here, 0) + ' contacts · free energy ' + PW.fmt(fHere, 2) + ' ε above the lowest';
+          return hillOut;
+        },
+        // Thermometer and shares: the mean number of contacts over the recent moves, as a share of the best known.
+        heat: function () {
+          var n = topContacts(), k, tot = 0, sum = 0, w;
+          for (k = 0; k <= n; k++) { w = weightAt(k); tot += w; sum += k * w; }
+          heatOut.t = clamp((st.Teff - 0.1) / 1.9, 0, 1);
+          heatOut.share = clamp(sum / (tot * n), 0, 1);
+          heatOut.note = PW.fmt(st.Teff, 2) + ' ε/k_B · ' + PW.fmt(100 * heatOut.share, 0) + ' % of the best contacts made';
+          return heatOut;
+        }
+      },
       build: function (g) {
         var z = 0.3, i;
         var dark = PW.mat(C.ink, { rough: 0.9 }), wood = PW.mat(C.slate, { rough: 0.75, emissive: 0.1 });
@@ -1278,6 +1322,14 @@
         tag(g, '0', EG_X + 0.36, GA_Y + GA_H, z, 0.16, MUTED);             // the column stands at 0 for an open chain and sinks as it folds
         labKnown = tag(g, '', EG_X + 0.66, GA_Y, z, 0.15, css(C.amber));
         labE = tag(g, '', EG_X + 0.15, GA_Y - 0.4, z, 0.2, css(C.sky));
+        // The old model's ghost, hidden unless its toggle is on: a dashed paper mark across the energy gauge.
+        oldG = new THREE.Group();
+        oldG.visible = false;
+        g.add(oldG);
+        var dash = [];
+        for (i = 0; i < 5; i++) dash.push(EG_X - 0.3 + 0.13 * i, 0, z + 0.06, EG_X - 0.3 + 0.13 * i + 0.08, 0, z + 0.06);
+        oldG.add(segments(dash, C.paper, 0.75));
+        tag(oldG, 'free beads', EG_X - 0.82, 0, z, 0.15, rgba(C.paper, 0.75));
 
         // Legend under the board, sequence and state above it.
         var dot = new THREE.SphereGeometry(0.13, 14, 10);
@@ -1312,6 +1364,7 @@
         var key = seqOf(p), anneal = !!p.anneal, k;
         if (key !== st.seq) load(key);
         if (anneal !== st.anneal) { st.anneal = anneal; st.annT = 0; }
+        st.ghost = !!p.ghost;
         if ((p.unfold | 0) !== st.clicks) { st.clicks = p.unfold | 0; stretch(st.cx, st.cy); snapshot(); st.annT = 0; }
         if (st.anneal) st.annT += dt;
         var Tbefore = st.Tslide;
@@ -1370,6 +1423,12 @@
           note(ctx, 'now', ax.x0 + 5, ax.y0 + 9, css(C.sky));
           note(ctx, 'lowest seen ' + fmt(F.best, 0), ax.x0 + 5, ax.y0 + 22, css(C.mint));
           note(ctx, 'best known ' + fmt(known, 0), ax.x1 - 4, ax.Y(known) + 9, css(C.amber), 'right');
+          // The old model's ghost: the energy free two-state contacts would hold at this temperature.
+          if (st.ghost) {
+            var eFree = known * freeShare(st.Teff);
+            stroke(ctx, ax.x0, ax.Y(eFree), ax.x1, ax.Y(eFree), rgba(C.paper, 0.7), 1.2, [6, 4]);
+            note(ctx, 'free beads', ax.x1 - 4, ax.Y(eFree) - 8, rgba(C.paper, 0.85), 'right');
+          }
 
           // Right: share of the recent moves spent at each energy.
           var tot = 0, top = 0;
@@ -1436,7 +1495,7 @@
         hood: {
           model: String.raw`The HP model of Lau and Dill on a square lattice. A chain of 20, 24, 25 or 36 beads, each H or P, sits on lattice sites with one bead per site and chain neighbours one step apart. The energy is \( E = -\varepsilon \) times the number of pairs of H beads on neighbouring sites that are not neighbours along the chain; \( \varepsilon = 1 \) and \( k_B = 1 \), so temperature is in \( \varepsilon/k_B \). Nothing else: no angles, no P interactions, no water. The four sequences are standard test chains (Unger and Moult, 1993) with best known energies −9, −9, −8 and −14. Temperature is clamped to 0.05 to 3.`,
           method: String.raw`Metropolis Monte Carlo with four kinds of move, chosen with odds 10 % end hop, 40 % corner flip, 25 % two-bead crankshaft and 25 % pivot. A pivot turns or mirrors the shorter side of the chain about a random bead by one of the seven symmetries of the square. Moves onto an occupied site are refused; the rest are accepted with \( \min(1, e^{-\Delta E/T}) \) from a table. Every move has its reverse on offer with the same chance. The screen runs 18,000 moves per second, at most 600 per frame, and every move, taken or not, is one sample. Start: a straight chain. Slow cooling follows \( T(t) = 1.5\,(0.2/1.5)^{t/20\,\mathrm{s}} \), then stays at 0.2. The board is 256 × 256 and the chain is re-centred when it nears an edge.`,
-          observables: String.raw`"Energy now" is the fold caught every 0.1 s, which is also the fold drawn; the beads glide between catches. "Lowest seen" is kept with its fold since the last Restart or change of chain. The radius of gyration is smoothed over about 0.4 s, and "compact" means below 1.35 times that of a filled square, \( \sqrt{(n-1)/6} \). \( Q \) is the share of the best fold's H–H contacts present now. The left graph is the mean energy over each frame's moves, sampled 30 times a second for 20 s. The right graph is the share of moves spent at each energy, with a six-second memory, cleared when the temperature slider moves.`,
+          observables: String.raw`"Energy now" is the fold caught every 0.1 s, which is also the fold drawn; the beads glide between catches. "Lowest seen" is kept with its fold since the last Restart or change of chain. The radius of gyration is smoothed over about 0.4 s, and "compact" means below 1.35 times that of a filled square, \( \sqrt{(n-1)/6} \). \( Q \) is the share of the best fold's H–H contacts present now. The left graph is the mean energy over each frame's moves, sampled 30 times a second for 20 s. The right graph is the share of moves spent at each energy, with a six-second memory, cleared when the temperature slider moves. The old model's ghost applies island 18's flip rule to contacts that are not tied into a chain: each of the best known fold's contacts is a free two-state unit, formed at \( -\varepsilon \) or broken at 0 and accepted with \( \min(1, e^{-\Delta E/T}) \), so the share formed is \( 1/(1 + e^{-\varepsilon/k_BT}) \) at the present temperature, and the dashed mark and line sit at that share of the best known energy.`,
           units: String.raw`Lengths in lattice steps, energy in ε, temperature in \( \varepsilon/k_B \). For scale only: if one contact were worth about 4 kJ/mol, \( T = 0.5 \) would be near 240 K, but the model is not meant to be read that way. Moves are not time. The pivot is a non-local jump that no real chain makes, so the seconds it takes to fold here say nothing about real folding times. The drawing zooms between 0.16 and 0.5 m per lattice step as the chain folds.`,
           limits: String.raw`Two dimensions and a square lattice: two beads can touch only if an odd number of bonds separates them, and there are no helices, sheets or side chains to pack. Two kinds of residue instead of twenty. The lowest energy is usually shared by many different folds, whereas a real protein has one native shape; this is why the chain keeps changing shape at fixed energy. Finding the lowest HP energy is NP-hard in general (Berger and Leighton, and Crescenzi and co-workers, 1998), and the best energies quoted come from the literature and from this code's own long runs, not from a proof. Kinetics depend on the move set.`,
           open: String.raw`Predicting a folded structure from a sequence is now mostly possible (AlphaFold 2: Jumper and co-workers, 2021), but that answers a different question from this island's. Still open: the route and speed of folding, and why some chains misfold and clump in disease; proteins that work without any fixed shape; how one sequence can hold several shapes; and reliable design of new proteins that do chemistry. Whether real energy landscapes are as smoothly funnelled as theory proposes is tested protein by protein.`,
@@ -1531,6 +1590,14 @@
     // millisecond. Then k_on = 10⁸ per M per s, and k_cat/K_M in per M per s is:
     var UNIT_M = 1e-4, UNIT_S = 1e-3;
     function efficiency(kcat) { return kcat / ((K_OFF + kcat) / K_ON) / (UNIT_M * UNIT_S); }
+    // The bare hill of island 35, for the same reaction with no enzyme: its Arrhenius rule k = A·e^(−Ea/RT) with its
+    // pre-factor, its default barrier and its 20 kJ/mol drop to the products, at 300 K.
+    var A_BARE = 1e13;          // 1/s
+    var EA_BARE = 75;           // kJ/mol
+    var DROP_BARE = 20;         // kJ/mol
+    var K_BARE = A_BARE * UNIT_S * Math.exp(-EA_BARE / KT300);     // per scene second, for one substrate molecule: 8.7×10⁻⁴
+    // The same rule read backwards: the barrier that gives k_cat, with one scene second read as one millisecond.
+    function hillWith(kcat) { return KT300 * Math.log(A_BARE * UNIT_S / kcat); }
     // ── end core:enzyme ──
 
     var CX0 = -4.9, CX1 = 2.1, CY0 = 1.6, CY1 = 5.6, CZ = 1.25;      // the glass chamber: 7 × 4 × 2.5 m
@@ -1544,6 +1611,9 @@
     var OUT_Y = CY0 + 0.55;                          // height of the product outlet on the right wall
     var RG_X = 3.55, BG_X = 5.0, GA_Y = 1.9, GA_H = 2.8;
     var NCV = 101;
+    // The rate with the enzymes taken out, per enzyme place and per scene second: every substrate bead in the
+    // chamber (NS_PER per unit of [S], among NE enzymes) crosses the bare hill on its own.
+    function bareRate(s) { return K_BARE * NS_PER * s / NE; }
 
     var controls = [
       { key: 'S', label: 'Substrate: log₁₀ of [S] (0 is the default K_M)', plain: 'Amount of blue beads', lvl: 1, min: S_LO, max: 1.3, step: S_STEP, value: 0, unit: '' },
@@ -1551,9 +1621,10 @@
       { key: 'I', label: 'Inhibitor [I]', plain: 'Amount of blocker', lvl: 2, min: 0, max: 10, hardMax: 20, step: 0.1, value: 2, unit: 'K_I' },
       { key: 'inh', label: 'Inhibitor', plain: 'Kind of blocker', lvl: 2, type: 'select', value: 'none', options: [
         { value: 'none', label: 'None' }, { value: 'comp', label: 'Competitive' }, { value: 'non', label: 'Pure noncompetitive' }] },
-      { key: 'clear', label: 'Clear the tally', lvl: 3, type: 'button' }
+      { key: 'clear', label: 'Clear the tally', lvl: 3, type: 'button' },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
     ];
-    var st = { S: 1, x: 0, kcat: 5, I: 2, mode: 0, clicks: 0, tP: 0, tT: 0, tB: 0, tN: 0, tQ: 0, bc: 0, bt: 0, settle: 0, rate: 0, busy: 0.5, busyNow: 0, locked: 0, t: 0, lab: 0 };
+    var st = { S: 1, x: 0, kcat: 5, I: 2, mode: 0, clicks: 0, tP: 0, tT: 0, tB: 0, tN: 0, tQ: 0, bc: 0, bt: 0, settle: 0, rate: 0, busy: 0.5, busyNow: 0, locked: 0, t: 0, lab: 0, ghost: false };
     // Counts at each stop of the [S] slider: products, seconds, and one-second batches (their number, sum and sum of
     // squares) for the error bar. Locked enzymes work in bursts, so √N alone would be too small.
     var bP = new Float64Array(NSTOP), bT = new Float64Array(NSTOP);
@@ -1562,6 +1633,8 @@
     var ev = new Int16Array(512);
     var built = false, bodies, heldS, heldI, sub, inh, prodMesh, rateGauge, busyGauge;
     var labTop, labInh, labCount, labRate, labBusy;
+    var oldG, oldMark, labOld, cvG = new Float32Array(NCV);      // the old model's ghost: the rate with no enzyme
+    var NHILL = 61, hillPts = [], hillBalls = [0, 1], hillOut = { curve: hillPts, ball: hillBalls, level: EA_BARE, note: '' };
     // Enzymes: home place, then (each frame) centre, pocket site and side site.
     var hx = new Float32Array(NE), hy = new Float32Array(NE), hz = new Float32Array(NE);
     var ecx = new Float32Array(NE), ecy = new Float32Array(NE), ecz = new Float32Array(NE);
@@ -1759,8 +1832,11 @@
       michaelis(st.S, st.kcat, st.I, st.mode, mm);
       rateGauge.set(st.rate / st.kcat, mm.v / st.kcat);
       busyGauge.set(st.busy, mm.busy);
+      if (oldG.visible !== st.ghost) { oldG.visible = st.ghost; st.lab = 0; }
+      if (st.ghost) oldMark.position.y = GA_Y + clamp(bareRate(st.S) / st.kcat, 0, 1.04) * GA_H;
       if (dt > 0 && (st.lab -= dt) > 0) return;
       st.lab = 0.15;
+      if (st.ghost) setText(labOld, 'no enzyme: ' + fmt(bareRate(st.S), 4) + ' per s');
       setText(labTop, '[S] = ' + fmt(st.S, st.S < 10 ? (st.S < 1 ? 2 : 1) : 0) + ' · k_cat = ' + fmt(st.kcat, 1) + ' per s · K_M = ' + fmt(mm.KM, 2));
       setText(labInh, st.mode === 0 ? 'no inhibitor' : st.mode === 1
         ? 'competitive inhibitor, [I] = ' + fmt(st.I, 1) + ' K_I: K_M × ' + fmt(1 + st.I, 1)
@@ -1785,6 +1861,7 @@
       st.kcat = clamp(num(p.kcat, 5), 0.5, 40);
       st.I = clamp(num(p.I, 2), 0, 20);
       st.mode = modeOf(p);
+      st.ghost = !!p.ghost;
     }
     // How many free beads stand for the held levels of substrate and inhibitor.
     function subLevel() { return clamp(Math.round(NS_PER * st.S), 3, 600); }
@@ -1871,6 +1948,22 @@
       law: 'v = V_max·[S] / (K_M + [S])',
       text: 'Each coral blob is an enzyme with a pocket. A blue substrate bead that lands in a free pocket is either let go or turned into a green product. More substrate means more product, until every pocket is busy: the rate levels off. Violet inhibitors block the pocket or lock the enzyme.',
       controls: controls,
+      ghost: { of: 35,
+        text: 'The pale dashed line is the rate with the enzymes taken out: island 35\'s bare hill, 75 kJ/mol at 300 K. It hugs the floor. The pocket lowers the hill, so the rate runs tens to thousands of times higher.' },
+      tools: {
+        // Hill and ball: the energy along the reaction path with the enzyme, in island 35's cosine arcs; the dashed
+        // level is the top of the bare hill. The balls mark the substrate and product wells.
+        hill: function () {
+          var Ea = hillWith(st.kcat), i, x;
+          for (i = 0; i < NHILL; i++) {
+            if (!hillPts[i]) hillPts[i] = [i / (NHILL - 1), 0];
+            x = hillPts[i][0];
+            hillPts[i][1] = x < 0.5 ? Ea * 0.5 * (1 - Math.cos(TAU * x)) : -DROP_BARE + (Ea + DROP_BARE) * 0.5 * (1 - Math.cos(TAU * x));
+          }
+          hillOut.note = 'Hill ' + PW.fmt(Ea, 0) + ' kJ/mol with the enzyme, ' + PW.fmt(EA_BARE, 0) + ' without';
+          return hillOut;
+        }
+      },
       build: function (g) {
         var z = 0.3, j, cx = 0.5 * (CX0 + CX1), cy = 0.5 * (CY0 + CY1);
         var dark = PW.mat(C.ink, { rough: 0.9 }), wood = PW.mat(C.slate, { rough: 0.75, emissive: 0.1 });
@@ -1934,6 +2027,15 @@
         labBusy = tag(g, '', BG_X + 0.1, GA_Y - 0.38, z, 0.19, css(C.sky));
         tag(g, 'white mark: the formula', 0.5 * (RG_X + BG_X) + 0.1, GA_Y - 0.75, z, 0.15, MUTED);
         labCount = tag(g, '', 0.5 * (RG_X + BG_X) + 0.1, CY1 + 0.45, z, 0.2, css(C.mint));
+        // The old model's ghost, hidden unless its toggle is on: a dashed paper mark on the rate gauge and its label.
+        oldG = new THREE.Group();
+        oldG.visible = false;
+        g.add(oldG);
+        var dash = [];
+        for (j = 0; j < 6; j++) dash.push(RG_X - 0.42 + 0.13 * j, 0, z + 0.06, RG_X - 0.42 + 0.13 * j + 0.08, 0, z + 0.06);
+        oldMark = segments(dash, C.paper, 0.75);
+        oldG.add(oldMark);
+        labOld = tag(oldG, '', 0.5 * (RG_X + BG_X) + 0.1, GA_Y - 1.08, z, 0.16, rgba(C.paper, 0.75));
 
         // Status lines above the chamber, legend and clock below.
         labTop = tag(g, '', cx, CY1 + 0.85, 0, 0.24);
@@ -2005,6 +2107,15 @@
           }
           if (st.mode) PW.plotLine(ctx, ax, cvS, cv0, rgba(C.steel, 0.7), 1.2);
           PW.plotLine(ctx, ax, cvS, cvV, css(C.amber), 2);
+          // The old model's ghost: the rate with no enzyme, island 35's bare hill.
+          if (st.ghost) {
+            for (i = 0; i < NCV; i++) cvG[i] = bareRate(cvS[i]);
+            ctx.save();
+            if (ctx.setLineDash) ctx.setLineDash([6, 4]);
+            PW.plotLine(ctx, ax, cvS, cvG, rgba(C.paper, 0.75), 1.4);
+            ctx.restore();
+            note(ctx, 'no enzyme', ax.x1 - 4, ax.Y(bareRate(20)) - 9, rgba(C.paper, 0.85), 'right');
+          }
           // V_max and K_M of the curve shown.
           stroke(ctx, ax.x0, ax.Y(mm.Vapp), ax.x1, ax.Y(mm.Vapp), rgba(C.amber, 0.6), 1, [4, 3]);
           note(ctx, 'V_max', ax.x1 - 4, ax.Y(mm.Vapp) + (mm.Vapp > 0.8 * kcat ? 9 : -8), css(C.amber), 'right');
@@ -2098,7 +2209,7 @@
         hood: {
           model: String.raw`Twelve enzymes, each a four-state Markov chain: empty, holding substrate (ES), holding inhibitor (EI), or both (ESI). Rates per scene second: binding \( 10\,[\mathrm S] \), release 5, catalysis \( k_{\text{cat}} \) (the slider, clamped to 0.5 to 40), inhibitor on \( 2\,[\mathrm I] \) and off 2, so \( K_I = 1 \) and \( K_M = (5 + k_{\text{cat}})/10 \). Competitive: the inhibitor binds only the empty enzyme. Pure noncompetitive: it binds empty and loaded enzymes at the same rate, and a locked enzyme neither converts nor releases its substrate. \( [\mathrm S] \) and \( [\mathrm I] \) are held constant, so nothing is used up and no product builds up. The beads in the chamber are a display of these levels.`,
           method: String.raw`Gillespie's direct method over the twelve enzymes: the waiting time to the next event is exponential with the sum of all exit rates, and the event is picked in proportion to its rate. Because the levels are held, the rates are constant between events and the method is exact; a wait cut off by the end of a frame is simply drawn again, which changes nothing for a memoryless process. Start: each enzyme is seeded from the steady-state mix, so a run begins near balance. The substrate slider is \( \log_{10}[\mathrm S] \) in 47 stops from −1 to 1.3, and \( [\mathrm S] \) is rounded to two significant figures (0.10 to 20). Up to 256 events per frame are drawn; all are counted.`,
-          observables: String.raw`The counted rate is products divided by 12 enzymes and by the seconds counted, starting 2 s after any change. Its error comes from one-second batches: with five or more, the standard error of the batch mean (variance floored at a quarter of the mean); with fewer, \( \sqrt{\text{products}} \). "Holding a substrate" counts ES and ESI. The formula values are \( v = V_{\text{app}}[\mathrm S]/(K_{\text{app}} + [\mathrm S]) \) with \( K_{\text{app}} = K_M(1 + [\mathrm I]) \) or \( V_{\text{app}} = k_{\text{cat}}/(1 + [\mathrm I]) \). Each slider stop keeps its own tally and becomes a white point; a typed value between stops is counted in the readout only. Gauges and the scene's rate label are smoothed over 2 s.`,
+          observables: String.raw`The counted rate is products divided by 12 enzymes and by the seconds counted, starting 2 s after any change. Its error comes from one-second batches: with five or more, the standard error of the batch mean (variance floored at a quarter of the mean); with fewer, \( \sqrt{\text{products}} \). "Holding a substrate" counts ES and ESI. The formula values are \( v = V_{\text{app}}[\mathrm S]/(K_{\text{app}} + [\mathrm S]) \) with \( K_{\text{app}} = K_M(1 + [\mathrm I]) \) or \( V_{\text{app}} = k_{\text{cat}}/(1 + [\mathrm I]) \). Each slider stop keeps its own tally and becomes a white point; a typed value between stops is counted in the readout only. Gauges and the scene's rate label are smoothed over 2 s. The old model's ghost is island 35's Arrhenius rule on its bare hill: \( k = 10^{13}\ \mathrm{s^{-1}}\, e^{-E_a/RT} \) with \( E_a = 75 \) kJ/mol and \( RT = 2.494 \) kJ/mol (300 K) gives 0.87 per second for one substrate molecule, \( 8.7\times10^{-4} \) per scene second; with the scene's 30 beads per unit of \( [\mathrm S] \) among 12 enzymes the dashed line is \( 2.2\times10^{-3}\,[\mathrm S] \) per enzyme per second. The Hill and ball drawing reads the same rule backwards: the hill with the enzyme is \( RT\ln(10^{13}\ \mathrm{s^{-1}}/k_{\text{cat}}) \) with \( k_{\text{cat}} \) in real seconds, 53 kJ/mol at default.`,
           units: String.raw`\( [\mathrm S] \) is in units of the default \( K_M \), \( [\mathrm I] \) in units of \( K_I \), time in scene seconds. The comparison with the diffusion limit rests on one stated reading: a unit of \( [\mathrm S] \) is 100 µM and a scene second is 1 ms. Then \( k_{\text{on}} = 10/(10^{-4}\ \mathrm{M}\times10^{-3}\ \mathrm{s}) = 10^{8}\ \mathrm{M^{-1}s^{-1}} \), the default \( k_{\text{cat}} \) is 5,000 per second, and \( k_{\text{cat}}/K_M \) is the scene value times \( 10^{7} \): \( 5\times10^{7} \) by default and never above \( 10^{8} \). Beads: 30 per unit of \( [\mathrm S] \), 6 per unit of \( [\mathrm I] \); they drift at about 0.9 m/s with a 0.3 s memory, for the eye.`,
           limits: String.raw`Binding is not the result of beads meeting enzymes: it is drawn at a fixed rate, so crowding and geometry play no part and the diffusion limit is a number put in, not found. One substrate, one irreversible step, no separate product release and no back reaction, so the Haldane relation and product inhibition are absent. Holding \( [\mathrm S] \) fixed removes the progress curve a real assay records. The pure noncompetitive case, with equal binding to E and ES, is rare in practice; most real cases are mixed. Twelve enzymes give large shot noise: about 3 % on a rate counted for 30 s at default.`,
           open: String.raw`Designing enzymes from scratch still falls well short of natural ones. Computed designs (Röthlisberger and co-workers, 2008) started many orders of magnitude slower than natural enzymes; rounds of laboratory evolution made them a few hundred times faster without closing the gap, and why designs fall short is not fully understood. How much a protein's own motions contribute to catalysis remains disputed. Single-molecule experiments (English and co-workers, 2006) found that one enzyme's turnover rate wanders over time, yet the Michaelis–Menten form survives on average.`,

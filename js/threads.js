@@ -463,4 +463,42 @@
       why: 'Mutation fights selection again: the balance that held a harmful variant at μ/|s| now limits a message to μ·L < ln σ.',
       eq: String.raw`\hat p \approx \frac{\mu}{|s|} \;\leftrightarrow\; x_0 = \frac{\sigma(1-\mu)^L - 1}{\sigma - 1}` }
   ];
+
+  // Tools: the seven recurring ideas of the trail. A visitor picks each one up once and meets it again on the islands
+  // listed, first meeting first. The card names the island's tools; an island on the 'hill' or 'heat' list can also
+  // feed the tool's shared drawing through def.tools (see AGENTS.md). Colours are card colours, never scene colours.
+  PW.tools = [
+    { id: 'ledger', name: 'Energy ledger',          color: C.amber || 0xffb547, islands: [4, 5, 6, 8, 13, 14, 16, 28, 43, 49] },
+    { id: 'hill',   name: 'Hill and ball',          color: 0xbef264,            islands: [6, 16, 22, 23, 29, 31, 33, 35, 37, 40, 41, 44] },
+    { id: 'heat',   name: 'Thermometer and shares', color: C.mint || 0x6ee7b7,  islands: [8, 18, 27, 33, 34, 35, 40, 42, 44] },
+    { id: 'jiggle', name: 'Jiggle trail',           color: C.mint || 0x6ee7b7,  islands: [8, 38, 44, 46, 47, 48] },
+    { id: 'arrow',  name: 'Turning arrow',          color: C.sky || 0x58c4f6,   islands: [4, 7, 12, 14, 15, 19, 20, 23, 24, 25, 31, 32, 49] },
+    { id: 'switch', name: 'Two-state switch',       color: 0xf472b6,            islands: [18, 25, 26, 34, 35, 40, 42, 45, 47, 48] },
+    { id: 'clock',  name: 'Doubling clock',         color: 0x34c759,            islands: [14, 23, 28, 35, 45, 46, 47, 48, 49, 50] }
+  ];
+
+  // Running objects: two things followed along the whole trail, one sentence on each island where they return.
+  PW.running = [
+    { id: 'water', name: 'The drop of water', lines: {
+      8: 'Follow one drop of water along the trail. Here it is steam: its molecules are these flying balls, far apart and never sticking.',
+      10: 'The drop again: light slows down inside water as it does in this glass. That is why a straw in a glass looks bent.',
+      30: 'Water is two hydrogens and one oxygen. Find both in the table: oxygen lacks two electrons to fill its shell.',
+      31: 'Each of water’s two bonds is this: two atoms sharing electrons, held at one preferred distance.',
+      32: 'Here is one molecule of the drop. Oxygen’s two spare pairs of electrons push the two hydrogens aside: water is bent.',
+      33: 'Cool the steam of island 8 and its molecules stick, as these atoms do: the drop becomes liquid, then ice.',
+      36: 'In the drop, a few molecules in a billion split into H⁺ and OH⁻. Acids and bases shift that balance: that is pH.',
+      39: 'Oily tails cannot join water’s web of bonds, so water pushes them together. The drop builds the membrane.',
+      40: 'The same push folds a protein: the chain hides its oily beads from the water around it.',
+      50: 'Life’s first copying happened in water, perhaps in a drop like this one. Every cell still carries its water with it.'
+    } },
+    { id: 'swing', name: 'The swing', lines: {
+      4: 'Remember this swing. It comes back along the trail, each time as a model of something that goes to and fro.',
+      14: 'The swing of island 4 with a second arm hung on it. One joint more, and its motion can no longer be foretold for long.',
+      15: 'Many swings tied in a row: each bead goes to and fro like the swing of island 4, and passes its motion on.',
+      23: 'A particle trapped in a well goes to and fro like the swing, but as a wave: only certain energies fit.',
+      31: 'Two bonded atoms go to and fro about their preferred distance: the bond is a swing a hundred-millionth of a centimetre long.',
+      32: 'A molecule is several swings tied together: each way of vibrating has its own beat, as on island 15.',
+      49: 'Hunters and prey rise and fall in turn. On the graph they trace the same loop as the swing of island 4.'
+    } }
+  ];
 })();

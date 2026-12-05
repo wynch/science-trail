@@ -1144,9 +1144,11 @@
     var used = new Uint8Array(NS * CAP), vac = new Int32Array(NMAX), freeIdx = new Int32Array(NMAX);
     var lvlSum = new Float64Array(NL), lvlNow = new Float64Array(NL), lvlExact = new Float64Array(NL);
     var s = { kind: '', N: 0, T: 0, mu: 0, muAll: { fermi: 0, bose: 0, classical: 0 }, n0slot: 0, n0th: 0, eth: 0, eF: 0,
-      burn: 0, acc: 0, snap: 0, avgT: 0, n0Sum: 0, eSum: 0, n0Now: 0, eNow: 0 };
+      burn: 0, acc: 0, snap: 0, avgT: 0, n0Sum: 0, eSum: 0, n0Now: 0, eNow: 0, ghost: false };
     var built = false;
     var balls, muCone, muLabel, fermiBar, fermiLabel, kindLabel, fill, tLabel;
+    var G_DASH = 0.1, G_GAP = 0.06, G_MAX = 48, G_Z = 0.52;   // the old model's ghost: dashed bars under the shelves
+    var realBars, ghostBars, ghostLabel, heatOut = { t: 0, share: 0, note: '' };
     var m4 = new THREE.Matrix4();
     var curveX = new Float32Array(111), curveY = new Float32Array(111), lvlX = new Float32Array(NL), lvlY = new Float32Array(NL);
     (function () { var i; for (i = 0; i <= 110; i++) curveX[i] = i / 10; for (i = 0; i < NL; i++) lvlX[i] = i; })();
@@ -1155,7 +1157,8 @@
       { key: 'kind', label: 'Kind of particle', lvl: 1, type: 'select', value: 'fermi', options: [
         { value: 'fermi', label: 'Fermions' }, { value: 'bose', label: 'Bosons' }, { value: 'classical', label: 'Classical' }] },
       { key: 'T', label: 'Temperature', lvl: 1, min: 0.05, max: 6, hardMin: 0.02, hardMax: 50, step: 0.05, value: 1, unit: 'Δ/k' },
-      { key: 'N', label: 'Number of particles', lvl: 2, min: 4, max: 40, hardMin: 1, step: 1, value: 20, unit: '' }
+      { key: 'N', label: 'Number of particles', lvl: 2, min: 4, max: 40, hardMin: 1, step: 1, value: 20, unit: '' },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1, when: { kind: ['fermi', 'bose'] } }
     ];
 
     function slotPos(st, k, j) {
@@ -1233,6 +1236,34 @@
       fill.scale.y = hgt;
       fill.position.y = Y0 + hgt / 2;
       setText(tLabel, 'T = ' + fmt(s.T, 2) + ' Δ/k');
+      ghostDraw();
+    }
+    // The old model's ghost (island 8, the classical gas). Under each shelf, from its left end, two bars whose length is
+    // the share of the N particles on that level, the whole shelf standing for all of them: solid in the kind's colour
+    // for the real particles (the exact fixed-N average), dashed in paper for Boltzmann's e^(−ε/T)/Σe^(−ε/T) at the same
+    // T and N. Rewritten only when a setting changes; hidden, and not touched, while the toggle is off.
+    function ghostDraw() {
+      var on = s.ghost, i, n = 0, len, x, d, y;
+      realBars.visible = ghostBars.visible = ghostLabel.visible = on;
+      if (!on) return;
+      realBars.material.color.setHex(KIND[s.kind].hex);
+      for (i = 0; i < NL; i++) {
+        y = Y0 + i * DY;
+        len = Math.max(1e-4, SHELF_W * clamp(lvlExact[i] / s.N, 0, 1));
+        m4.makeScale(len, 1, 1);
+        m4.setPosition(-SHELF_W / 2 + len / 2, y - 0.065, G_Z);
+        realBars.setMatrixAt(i, m4);
+        len = SHELF_W * clamp(GS * occ('classical', (i - s.muAll.classical) / s.T) / s.N, 0, 1);
+        for (x = 0; x < len - 0.004 && n < G_MAX; x += G_DASH + G_GAP) {
+          d = Math.min(G_DASH, len - x);
+          m4.makeScale(d / G_DASH, 1, 1);
+          m4.setPosition(-SHELF_W / 2 + x + d / 2, y - 0.125, G_Z);
+          ghostBars.setMatrixAt(n++, m4);
+        }
+      }
+      ghostBars.count = n;
+      realBars.instanceMatrix.needsUpdate = true;
+      ghostBars.instanceMatrix.needsUpdate = true;
     }
     function draw(dt) {
       var f = dt > 0 ? 1 - Math.exp(-dt * 9) : 1;
@@ -1247,7 +1278,12 @@
     function sync(p, force) {
       var kind = KIND[p.kind] ? p.kind : 'fermi';
       var N = clamp(Math.round(num(p.N, 20)), 1, NMAX), T = clamp(num(p.T, 1), 0.02, 50), j;
-      if (!force && kind === s.kind && N === s.N && T === s.T) return false;
+      var gh = !!p.ghost && kind !== 'classical';             // for classical particles the ghost is the model itself
+      if (!force && kind === s.kind && N === s.N && T === s.T) {
+        if (gh !== s.ghost) { s.ghost = gh; ghostDraw(); }
+        return false;
+      }
+      s.ghost = gh;
       var fresh = force || kind !== s.kind || N !== s.N;
       if (fresh) {
         for (j = force ? 0 : Math.min(s.N, N); j < NMAX; j++) sSt[j] = -1;
@@ -1299,6 +1335,25 @@
       law: 'n(ε) = 1 / (e^((ε−μ)/kT) ± 1)',
       text: 'Twelve energy levels, four slots on each. Fermions refuse to share a slot, so when cold they fill the ladder from the bottom into a sea with a sharp edge. Bosons like company and pile into the lowest level. Hot and sparse, both behave like ordinary classical particles.',
       controls: controls,
+      ghost: {
+        of: 8,
+        text: 'Pale dashed bars: the share of particles on each level in the classical gas of Heat, with no rule about sharing. Solid bars: the real shares. Hot and sparse they match; cold and crowded they part.'
+      },
+      tools: {
+        // Thermometer and shares: the share of the particles that sit above the lowest level (exact fixed-N average).
+        heat: function (p) {
+          var T = built && s.N ? s.T : clamp(num(p && p.T, 1), 0.02, 50);
+          heatOut.t = clamp((T - 0.05) / 5.95, 0, 1);
+          if (built && s.N) {
+            heatOut.share = clamp(1 - s.n0th, 0, 1);
+            heatOut.note = PW.fmt(T, 2) + ' Δ/k · ' + PW.fmt(100 * heatOut.share, 0) + ' % above the lowest level';
+          } else {
+            heatOut.share = null;
+            heatOut.note = PW.fmt(T, 2) + ' Δ/k';
+          }
+          return heatOut;
+        }
+      },
       build: function (g) {
         var dark = PW.mat(C.ink, { rough: 0.9 }), steel = PW.mat(C.steel, { metal: 0.5, rough: 0.4 });
         var slate = PW.mat(C.slate, { rough: 0.7, emissive: 0.1 }), i, y;
@@ -1345,6 +1400,15 @@
         });
         tLabel = text(g, 'T', TH_X - 0.1, Y0 + TH_H + 0.5, 0, 0.26);
         var thermoPost = post(g, TH_X, 0, Y0 - 0.1, 0, 0.06, steel);
+        // The old model's ghost and the real shares it is read against: two draw calls, hidden until asked for.
+        realBars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.035, 0.02), new THREE.MeshBasicMaterial({ color: C.sky }), NL);
+        ghostBars = new THREE.InstancedMesh(new THREE.BoxGeometry(G_DASH, 0.03, 0.02),
+          new THREE.MeshBasicMaterial({ color: C.paper, transparent: true, opacity: 0.8 }), G_MAX);
+        realBars.frustumCulled = ghostBars.frustumCulled = false;
+        realBars.visible = ghostBars.visible = false;
+        g.add(realBars); g.add(ghostBars);
+        ghostLabel = text(g, 'dashed: classical gas', 0, Y0 - 0.68, 0.8, 0.22, PW.css(C.paper));
+        ghostLabel.visible = false;
         // Voyage: what travels on. The particles and shelves are instanced, so the solid things stand in:
         // the thermometer, the μ marker, a ladder upright, and the Fermi level when it is shown.
         this.anchors = function () {
@@ -1420,7 +1484,17 @@
           for (k = 0; k < 3; k++) {
             kd = KINDS[k]; mu = s.muAll[kd];
             for (i = 0; i <= 110; i++) curveY[i] = Math.min(occ(kd, (curveX[i] - mu) / s.T), 1e6);
-            PW.plotLine(ctx, axs, curveX, curveY, PW.css(KIND[kd].hex), kd === s.kind ? 2.8 : 1.1);
+            if (s.ghost && kd === 'classical') {              // the old model's ghost takes the place of the thin mint curve
+              ctx.save();
+              ctx.setLineDash([6, 4]); ctx.lineWidth = 1.6; ctx.globalAlpha = 0.85; ctx.strokeStyle = PW.css(C.paper);
+              ctx.beginPath();
+              for (i = 0; i <= 110; i++) {
+                if (i) ctx.lineTo(axs.X(curveX[i]), axs.Y(Math.min(curveY[i], ymax)));
+                else ctx.moveTo(axs.X(curveX[i]), axs.Y(Math.min(curveY[i], ymax)));
+              }
+              ctx.stroke();
+              ctx.restore();
+            } else PW.plotLine(ctx, axs, curveX, curveY, PW.css(KIND[kd].hex), kd === s.kind ? 2.8 : 1.1);
           }
           for (i = 0; i < NL; i++) lvlY[i] = occ(s.kind, (i - s.mu) / s.T);
           PW.plotDots(ctx, axs, lvlX, lvlY, PW.css(KIND[s.kind].hex), 3.2);
@@ -1431,7 +1505,8 @@
             }
           }
           legend(ctx, axs.X(6.2), axs.Y(ymax * 0.93), [[PW.css(C.sky), 'Fermi–Dirac'], [PW.css(C.amber), 'Bose–Einstein'],
-            [PW.css(C.mint), 'Boltzmann'], [PW.css(C.white), 'rings: the spheres, averaged']]);
+            s.ghost ? [PW.css(C.paper), 'Boltzmann (old model)'] : [PW.css(C.mint), 'Boltzmann'],
+            [PW.css(C.white), 'rings: the spheres, averaged']]);
         }
       },
       deep: {
@@ -1478,7 +1553,7 @@
         hood: {
           model: String.raw`Twelve levels \( \varepsilon_i = i\Delta \), \( i = 0 \dots 11 \), each with 4 slots: 48 single-particle states, \( k_B = 1 \), no interactions. \( N \) particles (4 to 40 on the slider, 1 to 40 typed) at temperature \( T \) (0.05 to 6 Δ, typed 0.02 to 50). The spheres sample the fixed-\( N \) ensemble by Metropolis moves: pick a particle, pick one of the 48 states, accept with probability \( \min(1, r) \). Here \( r = e^{-\Delta\varepsilon/T} \) for classical particles; the same, or 0 if the target is occupied, for fermions; and \( e^{-\Delta\varepsilon/T}(m_\beta + 1)/m_\alpha \) for bosons. The curves are \( 1/(e^{(\varepsilon-\mu)/T} \pm 1) \) and \( e^{-(\varepsilon-\mu)/T} \).`,
           method: String.raw`After any change the chain runs 400 sweeps of \( N \) moves, 20 sweeps per frame, then about 30 moves per particle per second. A reset starts fermions filled from the bottom and the others all in the lowest level, and runs 400 sweeps before the first frame. \( \mu \) comes from bisection (up to 200 halvings) on \( \sum g\,n(\varepsilon_i) = N \); for classical particles it is closed form. The "expected" values are exact fixed-\( N \) averages, from a partition function built as a product of one polynomial per level. Every 0.4 s the spheres are matched to the occupation numbers with the least motion; which sphere sits where carries no meaning.`,
-          observables: String.raw`Share in the lowest level and mean energy: "expected" is the exact fixed-\( N \) average; "counted" is the time average of the chain since the burst ended, shown after 1 s. Particles per slot in the lowest level is the exact average divided by 4; its comment changes at 0.05 and 0.3. \( \mu \) is the grand-canonical value. The Fermi level reads \( N/4 - \tfrac12 \) when \( N \) is a multiple of 4, otherwise the index of the highest level occupied at \( T = 0 \). In the graph, dots are the chosen curve at the level energies and rings are the counted averages.`,
+          observables: String.raw`Share in the lowest level and mean energy: "expected" is the exact fixed-\( N \) average; "counted" is the time average of the chain since the burst ended, shown after 1 s. Particles per slot in the lowest level is the exact average divided by 4; its comment changes at 0.05 and 0.3. \( \mu \) is the grand-canonical value. The Fermi level reads \( N/4 - \tfrac12 \) when \( N \) is a multiple of 4, otherwise the index of the highest level occupied at \( T = 0 \). In the graph, dots are the chosen curve at the level energies and rings are the counted averages. The old model's ghost is not simulated: under each shelf the dashed bar is Boltzmann's share \( e^{-\varepsilon_i/T}/\sum_j e^{-\varepsilon_j/T} \) of the \( N \) particles on that level and the solid bar is the exact fixed-\( N \) share of the chosen kind, a full shelf width standing for all \( N \); in the graph the Boltzmann curve, at its own \( \mu \), is then drawn dashed in place of the thin mint one.`,
           units: String.raw`Energies in units of the level spacing Δ, temperatures in \( \Delta/k_B \). No real substance is modelled and nothing is slowed down: Monte Carlo moves are not time, so the pace of the hopping on screen means nothing. For scale, a harmonic trap with \( \Delta/h = 100 \) Hz has \( \Delta/k_B = 4.8 \) nK.`,
           limits: String.raw`A ladder of 12 equally spaced levels with 4 states each is not a gas in a box: the number of states does not grow with energy, so there is no true Bose–Einstein transition, only a smooth crowding of the lowest level. The ladder ends at 11 Δ, so at high \( T \) the top levels fill and the energy saturates. No interactions. Curves and spheres differ by terms of order \( 1/N \), because the curves fix \( \mu \) and the spheres fix \( N \); the readout uses fixed \( N \).`,
           open: String.raw`The open questions are in interacting systems. Whether the doped Fermi–Hubbard model, now built with cold atoms in optical lattices, has a d-wave superconducting ground state is unsettled. Monte Carlo sampling of fermions suffers the sign problem, with a cost that grows exponentially in general. In two dimensions statistics between Bose and Fermi exist: the braiding of anyons was observed in the fractional quantum Hall effect in 2020.`,

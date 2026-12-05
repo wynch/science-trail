@@ -362,6 +362,22 @@ body.is-overview .card { display: none; }
 .quiz-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .map-views { flex: 0 0 auto; }
 .log-list { padding-left: 14px; padding-right: 14px; }
+.tool { margin: 8px 0 0; }
+.tool-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tool-ico { flex: 0 0 auto; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: var(--c, var(--text)); background: var(--row); }
+.tool-name { font-size: 14px; font-weight: 600; }
+.tool-k { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.tool-cv { display: block; width: 100%; height: 64px; margin-top: 6px; border-radius: 8px; background: var(--well); }
+.tool-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.run-line { margin: 10px 0 0 !important; font-size: 14px; }
+.run-name { display: block; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.log-tools { margin: 6px 4px 14px; }
+.tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px 0; border-bottom: 1px solid var(--panel-line); }
+.tool-row .tool-head { flex: 1 1 190px; }
+.tool-cells { display: flex; flex-wrap: wrap; gap: 4px; }
+.tool-cell { width: 26px; height: 26px; padding: 0; border-radius: 6px; border: 1px dashed var(--panel-line); background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 10px; cursor: pointer; }
+.tool-cell.on { border: 1px solid var(--c, var(--text)); background: var(--row); color: var(--text); }
+.view-btn { position: fixed; z-index: 2; right: var(--pad-r); top: calc(232px + env(safe-area-inset-top, 0px)); padding: 6px 14px; font-size: 13px; background: rgba(14, 20, 48, 0.82); }
 .log-sum { margin: 4px 4px 0; font-size: 13px; font-weight: 500; color: var(--stamp); }
 .log-empty { margin: 10px 4px; font-size: 14px; color: var(--muted); }
 .log-check .quiz { margin: 0 4px 12px; padding: 8px 10px 10px; border: 1px solid var(--panel-line); border-radius: 10px; }
@@ -650,7 +666,16 @@ kbd {
   .ctl-select select, .ctl-btn { min-height: 34px; }
   .num { padding: 6px 8px; font-size: 16px; }   /* 16 px: a phone does not zoom in on focus */
   .pchip { height: 36px; padding: 0 9px; font-size: 12px; }
-  .trail-switch { padding: 4px 12px; }
+  .trail-switch { padding: 4px 12px; min-height: 44px; }
+  /* Every target a finger can hit: 44 px in at least one direction, with room between neighbours. */
+  .btn, .btn.small, .seg-btn, .tab, .lchip, .ctl-btn, .ctl-select select, .quiz-skip, .lang-pick { min-height: 44px; }
+  .ctl-toggle { min-height: 44px; }
+  .ctl input[type="range"] { height: 44px; margin: 0; }
+  .x-btn { width: 44px; height: 44px; top: 0; right: 0; }
+  .dot, .dot.dot { width: 44px; height: 44px; font-size: 13px; }
+  .pchip { height: 44px; }
+  .tool-cell { width: 44px; height: 44px; font-size: 12px; }
+  .lchip { align-items: center; }
 }
 @media (max-width: 900px) {
   /* The strip gets a row of its own under the buttons. */
@@ -685,9 +710,10 @@ kbd {
   #btn-voyage { position: static; }
   .lang-pick { position: static; padding: 9px 14px; font-size: 14px; }
   .dot { width: 30px; height: 30px; font-size: 12px; }
+  .view-btn { top: calc(112px + env(safe-area-inset-top, 0px)); }
   .hint { font-size: 12px; }
   .card, .card.wide {
-    left: 0; right: 0; bottom: 0; width: 100%; max-height: 54%;
+    left: 0; right: 0; bottom: 0; width: 100%; max-height: 46%;
     border-radius: 16px 16px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
     transition: none;
   }
@@ -781,6 +807,7 @@ kbd {
 </header>
 
 <p class="hint" id="hint"></p>
+<button class="btn small view-btn" id="btn-view" type="button" hidden>Reset view</button>
 <div class="voyage-line" id="voyage-line" aria-hidden="true"></div>
 <p class="voyage-part" id="voyage-part" aria-hidden="true"></p>
 
@@ -834,6 +861,7 @@ kbd {
         </section>
         <div id="graph-slot"></div>
         <dl class="readout" id="card-readout"></dl>
+        <section class="mini tools" id="card-tools" hidden></section>
         <div class="xcopy" id="card-copy" hidden>
           <div class="xrow">
             <button class="btn small" id="btn-copy-data" type="button">Copy data</button>

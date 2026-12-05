@@ -472,6 +472,8 @@
     var nearMark, farMark, nearLabel, farLabel, wedgeLabel;
     var o = new THREE.Vector3(), v = new THREE.Vector3();
     var ur = new Float32Array(NU), uu = new Float32Array(NU);
+    var hillPts = [], hillOut = { curve: hillPts, ball: R0, level: 0, range: [-1, 1], note: '' };
+    for (var hi0 = 0; hi0 < NU; hi0++) hillPts.push([0, 0]);
 
     var controls = [
       { key: 'speed', label: 'Launch speed', lvl: 1, min: 0.6, max: 1.5, hardMin: 0.2, hardMax: 2, step: 0.01, value: 1.0, unit: '× circle speed' },
@@ -761,6 +763,23 @@
           ['Energy, angular momentum', fmt(q.E) + ' J, ' + fmt(q.h) + ' kg·m²/s'],
           ['Area swept per second', fmt(rate) + ' m²/s (L/2m = ' + fmt(q.h / 2) + ')']
         ];
+      },
+      // Hill and ball: the effective potential of the panel, U_eff(r) = L²/2r² − GM/r, at the live L; the planet at its live r.
+      tools: {
+        hill: function () {
+          var q = elements(), GM = s.GM, L2 = q.h * q.h, umin = -GM * GM / (2 * L2);
+          for (var i = 0; i < NU; i++) {
+            var r = 0.15 + i * (R_MAX - 0.15) / (NU - 1);
+            hillPts[i][0] = r;
+            hillPts[i][1] = L2 / (2 * r * r) - GM / r;
+          }
+          hillOut.ball = clamp(q.r, 0.15, R_MAX);
+          hillOut.level = q.E;
+          hillOut.range[0] = 1.25 * umin;
+          hillOut.range[1] = Math.max(-0.4 * umin, q.E - 0.25 * umin);
+          hillOut.note = 'Planet at ' + PW.fmt(q.r) + ' m, energy ' + PW.fmt(q.E) + ' J';
+          return hillOut;
+        }
       },
       data: function () {
         var q = elements(), GM = s.GM, L2 = q.h * q.h, E = q.E;
@@ -1532,6 +1551,19 @@
           ['Maxwell–Boltzmann says', fmt(target * Math.sqrt(8 / (3 * Math.PI))) + ', ' + fmt(target) + ' m/s'],
           ['Mean free path', free]
         ];
+      },
+      // Thermometer and shares: the thermostat setting on the slider's typed range, and the share of the live
+      // particles faster than 2.2 m/s, the rms speed of this gas at 300 K.
+      tools: {
+        heat: function (p) {
+          var T = clamp(p.T, 20, 2000), fastN = 0, v2 = VREF * VREF;
+          for (var i = 0; i < N; i++) if (vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i] > v2) fastN++;
+          return {
+            t: clamp((T - 100) / 800, 0, 1),
+            share: fastN / N,
+            note: PW.fmt(p.T, 0) + ' K · ' + PW.fmt(100 * fastN / N, 0) + ' % faster than ' + PW.fmt(VREF, 1) + ' m/s'
+          };
+        }
       },
       data: function (p) {
         var target = VREF * Math.sqrt(p.T / 300), sig2 = target * target / 3;

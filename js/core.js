@@ -29,7 +29,7 @@
   ];
 
   // The short tour: the islands a newcomer in Explore is led along. A later file may set its own list.
-  PW.tour = [3, 5, 6, 7, 8, 10, 14, 22, 28, 30, 33, 42, 46, 47, 48, 49];
+  PW.tour = [3, 4, 5, 6, 7, 8, 10, 14, 22, 28, 30, 33, 42, 46, 47, 48, 49];
 
   var RAMP = [PW.C.amber, PW.C.coral, PW.C.violet, PW.C.sky, PW.C.mint];
 
@@ -1916,8 +1916,17 @@
     return clamp(15 * Math.max(1, 1.05 / aspect), 6, 40);
   }
 
+  // "Reset view" shows once the visitor has turned or zoomed the camera, and puts it back where the island set it.
+  var viewMoved = false;
+  function markView(on) {
+    if (viewMoved === on) return;
+    viewMoved = on;
+    if (ui.btnView) ui.btnView.hidden = !on || overview;
+  }
+
   function setGoal() {
     if (!camera) return;
+    markView(false);
     goal.dist = fitDist();
     if (overview) {
       goal.tx = 0; goal.ty = ovMid() + ovLift; goal.tz = 0;
@@ -3086,6 +3095,7 @@
     if (ui.sawText && on && ui.sawText.textContent !== text) ui.sawText.textContent = text;
     syncMet();
     syncOpen();
+    syncTools();
   }
 
   // Explore: once the visitor has played, one line back to an island already visited that this one builds on.
@@ -3979,6 +3989,7 @@
   // Re-reads the thread data and rebuilds everything made from it.
   function refreshThreads() {
     loadThreads();
+    loadTools();
     buildMap();
     if (mapRows[active]) mapRows[active].setAttribute('aria-current', 'step');
     buildLegend();
@@ -4366,6 +4377,32 @@
     }
     box.appendChild(el('p', 'log-sum', trf('Found: {0} · Islands visited: {1} · Questions open: {2}', found, visited, open)));
     if (!visited) box.appendChild(el('p', 'log-empty', 'Your log is empty. It fills as you win quests: each one adds what you found, and each island leaves a question open.'));
+    // Your tools: one row a tool, one cell an island where it is used; a cell fills when the island is visited.
+    if (list(PW.tools).length) {
+      var secT = el('section', 'log-tools');
+      secT.appendChild(el('h3', 'map-part-name', 'Your tools'));
+      list(PW.tools).forEach(function (t) {
+        if (!t || !t.id) return;
+        var row = el('div', 'tool-row'), cells = el('span', 'tool-cells'), got = 0, isl = list(t.islands).filter(function (m) { return defs[m]; });
+        row.style.setProperty('--c', css(t.color));
+        isl.forEach(function (m) {
+          var c = el('button', 'tool-cell' + (seen[m] ? ' on' : ''), String(m));
+          c.type = 'button';
+          c.setAttribute('aria-label', trf('Go to {0}', stationName(m)));
+          c.addEventListener('click', function () { setMap(false); goTo(m); });
+          if (seen[m]) got++;
+          cells.appendChild(c);
+        });
+        var head = el('span', 'tool-head');
+        head.appendChild(toolIcon(t.id));
+        head.appendChild(el('span', 'tool-name', String(t.name)));
+        head.appendChild(el('span', 'tool-k', got + ' / ' + isl.length));
+        row.appendChild(head);
+        row.appendChild(cells);
+        secT.appendChild(row);
+      });
+      box.appendChild(secT);
+    }
     // Check yourself: up to three questions, the ones that are due first.
     var pool = Object.keys(recall).map(Number).filter(function (k) { return betOf(defs[k]); });
     pool.sort(function (a, b) { return recall[a].due - recall[b].due; });
@@ -4421,6 +4458,159 @@
       row.appendChild(o);
     }
     return row;
+  }
+
+  // ---- tools: the recurring ideas of PW.tools, named on the card with a count of the meetings so far; the 'hill'
+  // and 'heat' tools are drawn the same way on every island from def.tools. Running objects add one sentence.
+  var toolsOf = {}, toolsFor = '', toolNodes = [];
+  var TOOL_ICON = {
+    ledger: '<rect x="4" y="2" width="8" height="12" rx="1"/><path d="M4 7h8M4 11h8"/>',
+    hill: '<path d="M1 13c3 0 3-9 6-9s3 6 8 6"/><circle cx="12.5" cy="7" r="1.6" fill="currentColor" stroke="none"/>',
+    heat: '<path d="M8 2v7"/><circle cx="8" cy="11.5" r="2.5"/><path d="M11 3h3M11 6h2"/>',
+    jiggle: '<path d="M2 12l3-6 2 5 3-8 2 6 2-3"/>',
+    arrow: '<circle cx="8" cy="8" r="6"/><path d="M8 8l4-4M12 4h-3M12 4v3"/>',
+    'switch': '<rect x="3" y="2" width="10" height="5" rx="1"/><rect x="3" y="9" width="10" height="5" rx="1"/>',
+    clock: '<path d="M2 14c6 0 9-2 12-12"/><path d="M2 2v12h12"/>'
+  };
+  function toolIcon(id) {
+    var sp = el('span', 'tool-ico');
+    sp.innerHTML = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (TOOL_ICON[id] || '') + '</svg>';
+    return sp;
+  }
+  function loadTools() {
+    toolsOf = {};
+    list(PW.tools).forEach(function (t) {
+      if (!t || !t.id) return;
+      list(t.islands).forEach(function (n) { n = Math.round(Number(n)); if (defs[n]) (toolsOf[n] = toolsOf[n] || []).push(t); });
+    });
+  }
+  // How many islands of this tool the visitor has been to, up to and including island n.
+  function toolMeetings(t, n) {
+    var k = 0;
+    list(t.islands).forEach(function (m) { if (m <= n && (seen[m] || m === n)) k++; });
+    return k;
+  }
+  function runningOn(n) {
+    var out = [];
+    list(PW.running).forEach(function (r) { if (r && r.lines && r.lines[n]) out.push({ name: String(r.name || ''), text: String(r.lines[n]) }); });
+    return out;
+  }
+  function syncTools() {
+    var box = ui.tools;
+    if (!box) return;
+    var def = defs[active], T = toolsOf[active] || [], R = runningOn(active), L = effLens();
+    var on = !!def && !overview && (T.length > 0 || R.length > 0) && (L !== 'explore' || !!touched[active]);
+    var key = on ? active + ':' + L : '';
+    box.hidden = !on;
+    if (key === toolsFor) return;
+    toolsFor = key;
+    box.textContent = '';
+    toolNodes = [];
+    if (!on) return;
+    if (T.length) box.appendChild(el('h2', '', 'Tools at work here'));
+    T.forEach(function (t) {
+      var row = el('div', 'tool'), head = el('div', 'tool-head'), k = toolMeetings(t, active);
+      row.style.setProperty('--c', css(t.color));
+      head.appendChild(toolIcon(t.id));
+      head.appendChild(el('span', 'tool-name', String(t.name)));
+      head.appendChild(el('span', 'tool-k', k <= 1 ? 'new tool' : trf('meeting {0}', k)));
+      row.appendChild(head);
+      var fn = def.tools && def.tools[t.id];
+      if (typeof fn === 'function' && (t.id === 'hill' || t.id === 'heat')) {
+        var cv = document.createElement('canvas'), note = el('p', 'tool-note');
+        cv.className = 'tool-cv';
+        cv.setAttribute('role', 'img');
+        cv.setAttribute('aria-label', String(t.name));
+        row.appendChild(cv);
+        row.appendChild(note);
+        toolNodes.push({ id: t.id, fn: fn, cv: cv, note: note });
+      }
+      box.appendChild(row);
+    });
+    R.forEach(function (r) {
+      var p = el('p', 'run-line');
+      p.appendChild(el('span', 'run-name', r.name));
+      p.appendChild(el('span', '', r.text));
+      box.appendChild(p);
+    });
+    drawTools();
+  }
+  function toolCtx(cv) {
+    var w = cv.clientWidth, h = cv.clientHeight, r = Math.min(window.devicePixelRatio || 1, 2);
+    if (!(w > 20 && h > 20)) return null;
+    if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+    var ctx = cv.getContext('2d');
+    if (!ctx) return null;
+    ctx.setTransform(r, 0, 0, r, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx: ctx, w: w, h: h };
+  }
+  function rgbaOf(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
+  // Hill and ball: an energy curve seen from the side, the thing that moves as a ball on it, its energy as a dashed line.
+  function drawHill(cv, d) {
+    var g = toolCtx(cv);
+    if (!g || !d || !Array.isArray(d.curve)) return;
+    var pts = d.curve.filter(function (q) { return Array.isArray(q) && isFinite(q[0]) && isFinite(q[1]); });
+    if (pts.length < 2) return;
+    var ctx = g.ctx, w = g.w, h = g.h, i;
+    var x0 = pts[0][0], x1 = pts[pts.length - 1][0], y0 = Infinity, y1 = -Infinity;
+    if (Array.isArray(d.range) && isFinite(d.range[0]) && isFinite(d.range[1]) && d.range[1] > d.range[0]) { y0 = d.range[0]; y1 = d.range[1]; }
+    else { for (i = 0; i < pts.length; i++) { y0 = Math.min(y0, pts[i][1]); y1 = Math.max(y1, pts[i][1]); } if (isFinite(d.level)) { y0 = Math.min(y0, d.level); y1 = Math.max(y1, d.level); } }
+    if (!(x1 > x0)) return;
+    if (!(y1 > y0)) { y1 = y0 + 1; }
+    var X = function (x) { return 8 + (x - x0) / (x1 - x0) * (w - 16); };
+    var Y = function (y) { return h - 8 - (clamp(y, y0, y1) - y0) / (y1 - y0) * (h - 20); };
+    var at = function (x) {
+      for (var j = 1; j < pts.length; j++) if (x <= pts[j][0]) { var a = pts[j - 1], b = pts[j], f = b[0] > a[0] ? (x - a[0]) / (b[0] - a[0]) : 0; return a[1] + (b[1] - a[1]) * clamp(f, 0, 1); }
+      return pts[pts.length - 1][1];
+    };
+    ctx.beginPath();
+    ctx.moveTo(X(pts[0][0]), Y(pts[0][1]));
+    for (i = 1; i < pts.length; i++) ctx.lineTo(X(pts[i][0]), Y(pts[i][1]));
+    ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.strokeStyle = rgbaOf(PW.C.paper, 0.9);
+    ctx.stroke();
+    ctx.lineTo(X(x1), h); ctx.lineTo(X(x0), h); ctx.closePath();
+    ctx.fillStyle = rgbaOf(PW.C.paper, 0.08);
+    ctx.fill();
+    if (isFinite(d.level)) {
+      ctx.beginPath(); ctx.setLineDash([5, 4]); ctx.moveTo(8, Y(d.level)); ctx.lineTo(w - 8, Y(d.level));
+      ctx.lineWidth = 1; ctx.strokeStyle = rgbaOf(PW.C.paper, 0.6); ctx.stroke(); ctx.setLineDash([]);
+    }
+    var balls = d.ball === undefined || d.ball === null ? [] : (Array.isArray(d.ball) ? d.ball : [d.ball]);
+    for (i = 0; i < balls.length && i < 12; i++) {
+      var b = balls[i], bx, by, lift = 5;
+      if (Array.isArray(b)) { bx = b[0]; by = b[1]; lift = 0; } else { bx = b; by = at(clamp(b, x0, x1)); }
+      if (!isFinite(bx) || !isFinite(by)) continue;
+      ctx.beginPath(); ctx.arc(X(clamp(bx, x0, x1)), Y(by) - lift, 4.5, 0, 6.2832);
+      ctx.fillStyle = css(PW.C.amber); ctx.fill();
+    }
+  }
+  // Thermometer and shares: how hot (a bar that fills, coral) and what share of the particles has enough energy (amber).
+  function drawHeat(cv, d) {
+    var g = toolCtx(cv);
+    if (!g || !d) return;
+    var ctx = g.ctx, w = g.w, h = g.h, t = clamp(Number(d.t) || 0, 0, 1), has = isFinite(d.share) && d.share !== null;
+    var tw = has ? w * 0.42 : w - 16, y = h / 2, r = 7;
+    ctx.lineWidth = 1.5; ctx.strokeStyle = rgbaOf(PW.C.paper, 0.7);
+    ctx.beginPath(); ctx.arc(8 + r, y, r, 0, 6.2832); ctx.fillStyle = css(PW.C.coral); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.rect(8 + 2 * r - 1, y - 4, tw - 2 * r, 8); ctx.fillStyle = rgbaOf(PW.C.paper, 0.08); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = css(PW.C.coral); ctx.fillRect(8 + 2 * r - 1, y - 3, (tw - 2 * r) * t, 6);
+    if (has) {
+      var sx = w * 0.54, sw = w - 8 - sx, sh = clamp(Number(d.share), 0, 1);
+      ctx.beginPath(); ctx.rect(sx, y - 8, sw, 16); ctx.fillStyle = rgbaOf(PW.C.paper, 0.08); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = css(PW.C.amber); ctx.fillRect(sx + 1, y - 7, Math.max(sh > 0 ? 1.5 : 0, (sw - 2) * sh), 14);
+    }
+  }
+  function drawTools() {
+    if (!toolNodes.length || !built[active]) return;
+    for (var i = 0; i < toolNodes.length; i++) {
+      var nd = toolNodes[i], d = null;
+      try { d = nd.fn.call(defs[active].tools, params[active]); } catch (e) { d = null; }
+      if (!d) continue;
+      if (nd.id === 'hill') drawHill(nd.cv, d); else drawHeat(nd.cv, d);
+      var note = d.note ? String(d.note) : '';
+      if (nd.note.textContent !== note) nd.note.textContent = note;
+    }
   }
 
   // "The old model": the ghost's caption, while the island's ghost toggle is on.
@@ -4783,7 +4973,7 @@
     if (def && built[active] && !testing) safe(def, 'reset', [params[active]]);
     readoutClock = 1;
     graph.clock = 1;
-    if (paused) { renderReadout(); drawGraph(); }
+    if (paused) { renderReadout(); drawTools(); drawGraph(); }
   }
 
   // Advances the visited station by k steps of 1/60 s, whatever the frame loop is doing. The Step button, and tests.
@@ -5048,6 +5238,9 @@
     ui.ghost = $('card-ghost');
     ui.ghostText = $('card-ghost-text');
     ui.ghostGo = $('card-ghost-go');
+    ui.tools = $('card-tools');
+    ui.btnView = $('btn-view');
+    if (ui.btnView) ui.btnView.addEventListener('click', function () { setGoal(); });
     ui.met = $('card-met');
     ui.metBody = $('card-met-body');
     ui.open = $('card-open');
@@ -5359,11 +5552,12 @@
       q.x = e.clientX; q.y = e.clientY;
       if (pointersDown === 1) {
         moved += Math.abs(dx) + Math.abs(dy);
-        if (moved >= 6) endHint();          // the first real drag: the prompt has done its job
+        if (moved >= 6) { endHint(); markView(true); }          // the first real drag: the prompt has done its job
         goal.yaw += dx * 0.006;
         goal.pitch = clamp(goal.pitch + dy * 0.005, 0.03, 1.45);
       } else if (pointersDown === 2) {
         goal.dist = clampDist(dist0 * pinch0 / spread());
+        markView(true);
       }
     });
 
@@ -5384,6 +5578,7 @@
     canvas.addEventListener('wheel', function (e) {
       e.preventDefault();
       goal.dist = clampDist(goal.dist * Math.exp(e.deltaY * 0.0012));
+      markView(true);
     }, { passive: false });
   }
 
@@ -5511,7 +5706,7 @@
         questClock += real;
         if (questClock >= 0.25) { questClock = 0; checkQuest(); syncGhost(); }
       }
-      if (readoutClock >= 0.125) { readoutClock = 0; renderReadout(); }
+      if (readoutClock >= 0.125) { readoutClock = 0; renderReadout(); drawTools(); }
       graph.clock += real;
       if (graph.clock >= 0.083) { graph.clock = 0; drawGraph(); }
     }
@@ -5585,6 +5780,7 @@
     coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     loadProgress();
     loadThreads();
+    loadTools();
     wireHud();
     canvas = $('scene');
     // A link to a step wins; a returning visitor resumes at the last island; a first visit starts at island 1,
@@ -5843,6 +6039,22 @@
         }
       }
 
+      if (def.tools && typeof def.tools === 'object') Object.keys(def.tools).forEach(function (id) {
+        if (typeof def.tools[id] !== 'function') return;
+        var d;
+        try { d = def.tools[id](p); } catch (e) { note(tag + 'tools.' + id + ' threw: ' + errText(e)); return; }
+        if (!d || typeof d !== 'object') { note(tag + 'tools.' + id + ' returned nothing'); return; }
+        if (typeof d.note !== 'string' || !d.note || /NaN|undefined|Infinity|\[object/.test(d.note)) note(tag + 'tools.' + id + ' note is "' + d.note + '"');
+        if (id === 'hill') {
+          if (!Array.isArray(d.curve) || d.curve.length < 8 || d.curve.length > 200) note(tag + 'tools.hill curve needs 8 to 200 points');
+          else if (d.curve.some(function (q) { return !Array.isArray(q) || !isFinite(q[0]) || !isFinite(q[1]); })) note(tag + 'tools.hill curve holds a point that is not a pair of numbers');
+          else if (d.curve.some(function (q, i) { return i > 0 && !(q[0] > d.curve[i - 1][0]); })) note(tag + 'tools.hill curve must run left to right');
+          if (d.ball === undefined || d.ball === null) note(tag + 'tools.hill has no ball');
+        } else {
+          if (!(d.t >= 0 && d.t <= 1)) note(tag + 'tools.heat t must be between 0 and 1');
+          if (d.share !== undefined && d.share !== null && !(d.share >= 0 && d.share <= 1)) note(tag + 'tools.heat share must be between 0 and 1');
+        }
+      });
       if (typeof def.readout === 'function') {
         var rows, nan0 = fmtBad, threw = false;
         try { rows = def.readout(p); } catch (e) { threw = true; note(tag + 'readout threw: ' + errText(e)); }
@@ -5902,6 +6114,14 @@
       if (typeof bt.miss !== 'string' || !bt.miss) note('bet has no miss line');
       if (bt.after !== undefined && !(bt.after >= 1 && bt.after <= quest.length)) note('bet.after is not a quest step');
       if (!quest.length) note('a bet needs a quest to settle it');
+    }
+    if (def.tools !== undefined) {
+      if (!def.tools || typeof def.tools !== 'object') note('tools must be an object');
+      else Object.keys(def.tools).forEach(function (id) {
+        if (id !== 'hill' && id !== 'heat') note('tools.' + id + ': only hill and heat are drawn');
+        else if (typeof def.tools[id] !== 'function') note('tools.' + id + ' must be a function of p');
+        else if (!list(PW.tools).some(function (t) { return t && t.id === id && list(t.islands).indexOf(n) >= 0; })) note('tools.' + id + ': island ' + n + ' is not on that tool\'s list in PW.tools');
+      });
     }
     if (def.notYet !== undefined && (typeof def.notYet !== 'string' || !def.notYet)) note('notYet must be a sentence');
     if (def.notYetAt !== undefined && !(def.notYetAt > n && def.notYetAt <= N)) note('notYetAt must be a later island');

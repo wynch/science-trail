@@ -1159,6 +1159,8 @@
     var tip = new THREE.Vector3(0, TIP_Y, 0), nv = new THREE.Vector3(), nd = new THREE.Vector3();
     var Lv = new THREE.Vector3(), tv = new THREE.Vector3(), o = new THREE.Vector3(), v = new THREE.Vector3();
     var ux = new Float64Array(81), uy = new Float64Array(81), oneX = [0], oneY = [0];
+    var hillPts = [], hillOut = { curve: hillPts, ball: 0, level: 0, range: [-1, 1], note: '' };
+    for (var hi0 = 0; hi0 <= 80; hi0++) hillPts.push([0, 0]);
 
     // Angle at which the rim of the disc reaches the floor.
     var TH_FLOOR = (function () {
@@ -1428,6 +1430,29 @@
           ['Energy drift', driftText(s.drift)],
           ['Upright top stable?', (s.spin > W_SLEEP ? 'yes' : 'no') + ' (needs ω₃ > ' + fmt(W_SLEEP, 1) + ' rad/s)']
         ];
+      },
+      // Hill and ball: the panel's curve, U_eff(θ) − E' in joules over the same window, the tilt as the ball,
+      // and the energy E' as the level (zero on this scale).
+      tools: {
+        hill: function () {
+          var lo = s.lo, hi = Math.min(s.hi, TH_FLOOR), i, th;
+          var pad = Math.max(1.2 * (hi - lo), 0.3 * DEG);
+          var x0 = Math.max(0.5 * DEG, lo - pad), x1 = Math.min(179 * DEG, hi + pad);
+          var umin = Infinity;
+          for (i = 0; i <= 24; i++) umin = Math.min(umin, ueff(lo + (hi - lo) * i / 24));
+          for (i = 0; i <= 80; i++) {
+            th = x0 + (x1 - x0) * i / 80;
+            hillPts[i][0] = th / DEG;
+            hillPts[i][1] = ueff(th) - s.E0;
+          }
+          var span = Math.max(s.E0 - umin, 1e-9);
+          hillOut.ball = clamp(q[0], x0, x1) / DEG;
+          hillOut.level = 0;
+          hillOut.range[0] = -1.4 * span;
+          hillOut.range[1] = 0.9 * span;
+          hillOut.note = 'Tilt ' + PW.fmt(q[0] / DEG, 1) + '°, nods ' + PW.fmt((hi - lo) / DEG, 1) + '° deep';
+          return hillOut;
+        }
       },
       panel: {
         title: 'Effective potential',

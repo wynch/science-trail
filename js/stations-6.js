@@ -578,6 +578,8 @@
     var pathR = new Float32Array(MAXP), pathS = new Float32Array(MAXP);
     var v1 = new THREE.Vector3(), v2 = new THREE.Vector3();
     var NC = 160, cr = new Float32Array(NC), cv = new Float32Array(NC), cn = new Float32Array(NC);
+    var hc = [];                               // the card's hill-and-ball curve, rewritten in place
+    for (var ih = 0; ih < NC; ih++) hc.push([0, 0]);
     // The old model's ghost (island 6): Newton's orbit from the same launch, a pale dashed line with a pale dot.
     var NG = 321, yd = new Float64Array(3), ghLine, ghDot, ghLab;
     var gh = { on: false, L: NaN, r0: NaN, view: NaN, live: false, T: 0 };
@@ -914,6 +916,27 @@
         text: 'The pale dashed line is the orbit Newton\'s gravity predicts from the same launch. Far from the hole the two agree. Close in, the real orbit turns and never closes. Newton allows circles at any distance; the real hole does not.'
       },
       explore: { title: 'Black hole', start: { kind: 'planet', L: 3.6, r0: 20 } },
+      tools: {
+        // Hill and ball: the curve of the "Effective potential" graph, the ball at the body's present radius,
+        // the dashed level at its conserved energy. Light has its own hill W(r) and the level 1/b².
+        hill: function () {
+          var i, r, rn;
+          if (s.kind === 'light') {
+            var b = clamp(s.b, 1, 20), lvl = 1 / (b * b);
+            for (i = 0; i < NC; i++) { r = 2 + i * (R_MAX - 2) / (NC - 1); hc[i][0] = r; hc[i][1] = (1 - 2 / r) / (r * r); }
+            rn = clamp(s.rNow, 2, R_MAX);
+            return { curve: hc, ball: rn, level: lvl, range: [0, Math.max(0.045, lvl * 1.12)],
+              note: 'Light ray at ' + PW.fmt(rn, 1) + ' M, level 1/b² ' + PW.fmt(lvl, 3) + ', hill top 0.037' };
+          }
+          var L = clamp(s.L, 0, 8), L2 = L * L, top = 0.02, rTop = s.view;
+          if (L2 > 12) top = Math.max(top, veff((L2 - L * Math.sqrt(L2 - 12)) / 2, L2, 1));
+          top = Math.max(top, cls.eps) + 0.02;
+          for (i = 0; i < NC; i++) { r = 2 + i * (rTop - 2) / (NC - 1); hc[i][0] = r; hc[i][1] = veff(r, L2, 1); }
+          rn = clamp(s.rNow, 2, rTop);
+          return { curve: hc, ball: rn, level: cls.eps, range: [Math.min(-0.12, cls.eps - 0.02), top],
+            note: 'Planet at ' + PW.fmt(rn, 1) + ' M, energy ' + PW.fmt(cls.eps, 3) };
+        }
+      },
       build: function (g) {
         var i, j, r, a, arr = [], posts = [];
         fun = new THREE.Group();
@@ -1190,6 +1213,9 @@
     var s = { pot: '', E: NaN, V0: NaN, w: NaN, harm: false, om: 2, x0: X_START, k0: 7, tSim: 0, tRun: 0, acc: 0, tEnd: 0,
       PL: 1, PR: 0, tWall: 1, norm: 1, mean: 0, width: SIG, Tplane: NaN, Tavg: NaN, lastT: NaN, hN: 0, eTop: E_MAX };
     var ribbon, edge, helix, outline, blocks = [], eBar, eLab, vLab;
+    // The old model's ghost (island 3): a classical ball with the packet's mass, start, speed and energy.
+    var gh, ghLab, GR = 0.17, GZ = 0.45, GSTEM = 1.25;
+    var hillPool = [], hillCurve = [], hillBall = [0, 0], hillBalls = [hillBall];   // the card's hill-and-ball data, rewritten in place
     var POTS = { barrier: 1, step: 1, well: 1, double: 1, harmonic: 1 };
     for (var i0 = 0; i0 < N; i0++) xs[i0] = XL + i0 * DX;
 
@@ -1202,7 +1228,8 @@
         { value: 'harmonic', label: 'Harmonic well' }] },
       { key: 'E', label: 'Packet energy E', plain: 'Energy of the particle', lvl: 1, hardMin: 4, hardMax: 100, min: 9, max: 60, step: 0.5, value: 24, unit: '' },
       { key: 'V0', label: 'Height V₀ (depth, for a well)', plain: 'Height of the wall', lvl: 2, hardMin: 1, hardMax: 100, min: 10, max: 60, step: 1, value: 30, unit: '' },
-      { key: 'w', label: 'Width of the barrier or well', plain: 'Thickness of the wall', lvl: 1, when: { pot: ['barrier', 'well', 'double'] }, hardMin: 0.05, hardMax: 2, min: 0.1, max: 1.5, step: 0.05, value: 0.3, unit: 'm' }
+      { key: 'w', label: 'Width of the barrier or well', plain: 'Thickness of the wall', lvl: 1, when: { pot: ['barrier', 'well', 'double'] }, hardMin: 0.05, hardMax: 2, min: 0.1, max: 1.5, step: 0.05, value: 0.3, unit: 'm' },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
     ];
 
     // Crank–Nicolson: (1 + i·dt·H/2) ψ(t+dt) = (1 − i·dt·H/2) ψ(t), H = −½ ∂²/∂x² + V, ψ = 0 at both walls.
@@ -1388,6 +1415,53 @@
       initPacket();
     }
 
+    // The packet's mean energy ⟨H⟩ on the grid: ½|∂ψ/∂x|² + V|ψ|², summed with the same differences the solver uses.
+    function meanEnergy() {
+      var sum = 0, n = 0, f = 1 / (2 * DX * DX);
+      for (var j = 0; j < N - 1; j++) {
+        var a = re[j + 1] - re[j], b = im[j + 1] - im[j], pj = re[j] * re[j] + im[j] * im[j];
+        sum += (a * a + b * b) * f + V[j] * pj; n += pj;
+      }
+      return n > 0 ? sum / n : 0;
+    }
+    function hillPoint(i, x, v) {
+      var q = hillPool[i] || (hillPool[i] = [0, 0]);
+      q[0] = x; q[1] = v; hillCurve[i] = q;
+    }
+
+    // ── The old model's ghost ──
+    // A classical ball of the packet's mass (1), released where the packet starts with the packet's momentum k₀,
+    // so with speed k₀ (the group velocity) and energy E = k₀²/2. On each flat stretch of the potential its speed is
+    // √(2(E − V)); at an edge whose far side has V ≥ E it turns back, and so it does at the two end walls.
+    // In the harmonic well it starts at rest at x₀ and swings as x₀·cos ωt. Its place at time t is exact: no integration.
+    // ghostK is the stretch of the potential it is on (0 … M), for the height it is drawn at.
+    var ghostK = 0;
+    function ghostX(t) {
+      if (s.harm) return s.x0 * Math.cos(s.om * t);
+      var E = 0.5 * s.k0 * s.k0, x = s.x0, dir = 1, k = 0, n = 0;
+      while (n++ < 64) {
+        var v = Math.sqrt(2 * (E - vals[k]));
+        var end = dir > 0 ? (k === M ? XR : edges[k]) : (k === 0 ? XL : edges[k - 1]);
+        var tt = (end - x) * dir / v;
+        if (!(tt < t)) { x += dir * v * t; break; }
+        t -= tt; x = end;
+        var nk = k + dir;
+        if (nk < 0 || nk > M || !(E > vals[nk])) dir = -dir; else k = nk;
+      }
+      ghostK = k;
+      return x;
+    }
+    // Called every frame; with the toggle off it only keeps the group hidden.
+    function ghostSync(p) {
+      var on = !!p.ghost;
+      if (gh.visible !== on) gh.visible = on;
+      if (!on) return;
+      var x = clamp(ghostX(s.tSim), XL, XR);
+      var v = s.harm ? 0.5 * s.om * s.om * x * x : vals[ghostK];
+      gh.position.set(x, YA + clamp(v * VS, -1.7, 4.3), GZ);          // it rides the potential, as the outline draws it
+      ghLab.position.y = Math.min(GR + GSTEM + 0.18, 7.75 - gh.position.y);
+    }
+
     PW.addStation({
       n: 23,
       title: 'Schrödinger equation',
@@ -1414,6 +1488,33 @@
       },
       notYet: 'Shut inside an atom, an electron wave cannot run off. What steady shapes does it settle into?',
       notYetAt: 24,
+      ghost: {
+        of: 3,
+        text: 'The pale dashed ball is a classical ball with the packet\'s speed and energy. Far from the wall, or with energy above it, the two travel together. At a higher wall the ball bounces; part of the wave leaks through.'
+      },
+      tools: {
+        // Hill and ball: the potential V(x) of the present mode, the ball at the packet's mean position and at the
+        // height of its mean energy ⟨H⟩ (measured on the grid, so it holds the spread of the packet too), the level at ⟨H⟩.
+        hill: function () {
+          var n = 0, i, k, Em = meanEnergy(), x = clamp(s.mean, XL, XR);
+          hillBall[0] = x; hillBall[1] = Em;
+          if (s.harm) {
+            for (i = 0; i <= 120; i++) { var xh = XL + i * (XR - XL) / 120; hillPoint(n++, xh, 0.5 * s.om * s.om * xh * xh); }
+            hillCurve.length = n;
+            return { curve: hillCurve, ball: hillBalls, level: Em, range: [0, Math.max(1.6 * Em, 1)],
+              note: 'Packet at ' + PW.fmt(x, 2) + ' m, mean energy ' + PW.fmt(Em, 1) };
+          }
+          // Flat stretches joined across one grid cell at each edge, as the solver's cell-averaged V has them.
+          for (k = 0; k <= M; k++) {
+            var a = k === 0 ? XL : edges[k - 1] + 0.5 * DX, b = k === M ? XR : edges[k] - 0.5 * DX;
+            for (i = 0; i < 4; i++) hillPoint(n++, a + (b - a) * i / 3, vals[k]);
+          }
+          hillCurve.length = n;
+          return { curve: hillCurve, ball: hillBalls, level: Em,
+            note: 'Packet at ' + PW.fmt(x, 2) + ' m, mean energy ' + PW.fmt(Em, 1) +
+              (s.pot === 'well' ? ', well depth ' : ', wall ') + PW.fmt(clamp(s.V0, 1, 120), 1) };
+        }
+      },
       explore: { title: 'Walking through walls' },
       build: function (g) {
         var j, k;
@@ -1484,6 +1585,27 @@
         eLab = PW.label('E', { h: 0.24, color: css(C.mint) });
         vLab = PW.label('V₀', { h: 0.24, color: css(C.coral) });
         g.add(eLab, vLab);
+        // The old model's ghost: a pale ball with a dashed rim and a dashed stem up through the |ψ|² hill, in front
+        // of the wave; hidden, and so not drawn, until the toggle is on.
+        gh = new THREE.Group();
+        gh.visible = false;
+        var ghMat = PW.mat(C.paper, { emissive: 0.25, rough: 0.6, opacity: 0.4 });
+        ghMat.depthWrite = false;
+        var ghBall = new THREE.Mesh(new THREE.SphereGeometry(GR, 16, 12), ghMat);
+        ghBall.position.y = GR;
+        var ga = [], NR = 40;
+        for (k = 0; k <= NR; k++) ga.push((GR + 0.03) * Math.cos(k / NR * TAU), GR + (GR + 0.03) * Math.sin(k / NR * TAU), 0);
+        var ghDash = new THREE.LineDashedMaterial({ color: C.paper, dashSize: 0.07, gapSize: 0.05, transparent: true, opacity: 0.9 });
+        var ghRim = new THREE.Line(new THREE.BufferGeometry(), ghDash);
+        ghRim.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ga), 3));
+        ghRim.computeLineDistances();
+        var ghStem = new THREE.Line(new THREE.BufferGeometry(), ghDash);
+        ghStem.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 2 * GR + 0.03, 0, 0, GR + GSTEM, 0]), 3));
+        ghStem.computeLineDistances();
+        ghLab = PW.label('classical ball', { h: 0.2, color: css(C.paper) });
+        ghLab.position.set(0, GR + GSTEM + 0.18, 0);
+        gh.add(ghBall, ghRim, ghStem, ghLab);
+        g.add(gh);
         // Voyage: what travels on. The wave is lines and a rewritten strip, so the solid things stand in:
         // the potential block (none for the harmonic well), the two end walls, the |ψ|² rail.
         this.anchors = function () {
@@ -1498,7 +1620,7 @@
       reset: configure,
       update: function (dt, p) {
         if (p.pot !== s.pot || p.E !== s.E || p.V0 !== s.V0 || p.w !== s.w) configure(p);
-        if (!(dt > 0)) return;
+        if (!(dt > 0)) { ghostSync(p); return; }
         s.tRun += dt;
         s.acc += RATE * dt / DT;
         var n = Math.min(12, Math.floor(s.acc));
@@ -1511,6 +1633,7 @@
           if (s.tSim >= s.tEnd) relaunch();
         } else if (s.tRun > 14 || s.tSim >= s.tWall) relaunch();
         draw();
+        ghostSync(p);
       },
       readout: function () {
         if (s.harm) {
@@ -1609,7 +1732,7 @@
         ],
         hood: {
           model: String.raw`\(i\,\partial_t\psi = -\tfrac12\partial_x^2\psi + V(x)\psi\) with \(\hbar = m = 1\), on \(-6 \le x \le 6\) m with \(\psi = 0\) at both ends. Potentials: a barrier of height \(V_0\) from 0 to \(w\); a step of height \(V_0\) from 0 onward; a well of depth \(V_0\); two barriers of width \(w\) with a 1.0 m gap; a harmonic well \(\tfrac12\omega^2x^2\) with \(\omega^2 = 2V_0/15\). Start: a Gaussian of rms width 0.5 m centred at −3.5 m with wavenumber \(k_0 = \sqrt{2E}\). In the harmonic well it starts at rest at \(x_0 = -\sqrt{2E}/\omega\), kept between 0.5 and 4.5 m.`,
-          method: String.raw`Crank–Nicolson on 512 points (\(\Delta x = 0.0235\) m) with \(\Delta t = 0.001\); the tridiagonal system is solved by the Thomas algorithm, factorised once for each potential. It runs 0.2 time units per second of screen time: 200 steps per second, at most 12 per frame. Each cell holds the average of \(V\) over the cell, so an edge between grid points keeps its place. The scheme is unitary, so the norm holds to rounding. A run ends when the classical centre would be back at a wall, or after 14 s, and starts again. No random numbers.`,
+          method: String.raw`Crank–Nicolson on 512 points (\(\Delta x = 0.0235\) m) with \(\Delta t = 0.001\); the tridiagonal system is solved by the Thomas algorithm, factorised once for each potential. It runs 0.2 time units per second of screen time: 200 steps per second, at most 12 per frame. Each cell holds the average of \(V\) over the cell, so an edge between grid points keeps its place. The scheme is unitary, so the norm holds to rounding. A run ends when the classical centre would be back at a wall, or after 14 s, and starts again. No random numbers. "Show the old model" places a classical ball of the same mass, started where the packet starts with speed \(k_0\) and energy \(E = k_0^2/2\), in closed form from the run's time: its speed is \(\sqrt{2(E-V)}\) on each flat stretch, it turns back at any edge with \(V \ge E\) beyond it and at the end walls, and in the harmonic well it is \(x_0\cos\omega t\).`,
           observables: String.raw`"Past" and "Before": \(\int|\psi|^2dx\) to the right of the last edge and to the left of the first, every frame; they are the transmitted and reflected fractions only once the packet has left the potential. Norm: the whole integral. Plane-wave \(T(E)\): a transfer-matrix product for the piecewise-constant potential, at the mean energy. Packet average: \(T\) weighted by a Gaussian in \(k\) of width \(1/(2\sigma) = 1\) rad/m, on 161 points over ±4 widths. Harmonic well: \(\langle x\rangle\) and the rms width from the grid, against \(x_0\cos\omega t\). The grey dot is the last run's final "Past" value.`,
           units: String.raw`Scene units with \(\hbar = m = 1\) and lengths in metres: energy is in \(\hbar^2/(m\cdot1\,\mathrm{m}^2)\) and time in \(m\cdot1\,\mathrm{m}^2/\hbar\). For an electron, with 1 m read as 1 nm, one energy unit is 0.076 eV and one time unit 8.6 fs; the default barrier is then 2.3 eV high and 0.3 nm wide. Heights are drawn at 0.04 m per energy unit, cut off 4.3 m up and 1.7 m down; \(|\psi|^2\) at 1.2 m per unit.`,
           limits: String.raw`The ends at ±6 m reflect. A run stops before the main packet is back, but a slow tail may still be on its way. The grid slows short waves: the group speed is low by \((k\Delta x)^2/6\), which is 0.4 % at \(E = 24\) and 1.8 % at the largest typed energy, 100; in the harmonic well the packet then falls a few per cent behind the classical swing. Below \(E\) of about 6 the 14 s limit cuts the run before the reflected part has returned. One particle in one dimension, with no measurement: the split packet is one state, not two outcomes.`,

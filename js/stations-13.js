@@ -996,6 +996,14 @@
           info
         ];
       },
+      tools: {
+        // Thermometer and shares: the temperature slider, and the exact share of pairs open at it for the sequence shown
+        // (1 − the zipper model's mean share closed, the number the readout and the melting curve use).
+        heat: function (p) {
+          var Tc = clamp(num(p.T, 70), 20, 100), share = clamp(1 - closedShare(gcA, NBP, Tc + 273.15), 0, 1);
+          return { t: (Tc - 20) / 80, share: share, note: PW.fmt(Tc, 0) + ' °C · ' + PW.fmt(100 * share, 1) + ' % of base pairs open' };
+        }
+      },
       data: function () { return tableData(); },
       panel: {
         title: 'Melting curve / copy errors / codon table',
@@ -1686,15 +1694,26 @@
       { key: 'atp', label: 'ATP, log₁₀ of µM (0 = 1 µM, 3 = 1 mM, 3.7 = 5 mM)', plain: 'Fuel for the walker', lvl: 2, min: 0, max: 3.7, step: 0.05, value: 3, unit: '' },
       { key: 'T', label: 'Temperature (walker and ratchet)', lvl: 2, min: 280, max: 320, step: 2, value: 298, unit: 'K' },
       { key: 'fuel', label: 'Flashing on (the ratchet gets fuel)', plain: 'Flash the ratchet (its fuel)', lvl: 1, type: 'toggle', value: true },
-      { key: 'asym', label: 'Asymmetry of the sawtooth (0.5 = symmetric)', plain: 'How lopsided the teeth are', lvl: 2, min: 0.5, max: 0.9, hardMin: 0.1, step: 0.05, value: 0.8, unit: '' }
+      { key: 'asym', label: 'Asymmetry of the sawtooth (0.5 = symmetric)', plain: 'How lopsided the teeth are', lvl: 2, min: 0.5, max: 0.9, hardMin: 0.1, step: 0.05, value: 0.8, unit: '' },
+      { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
     ];
+    // The old model's ghost (island 2): a body with inertia under Newton's law, m·dv/dt = F − γ·v, with no random kicks.
+    // It feels the ratchet's own sawtooth force and the ratchet's own drag GAMMA. The mass is that of a 100 kDa protein:
+    // 1.66054e-22 kg, and 1 pN·ms²/nm = 1e-9 kg.
+    var M_GHOST = 1.66054e-13;           // pN·ms²/nm
+    var TAU_GHOST = M_GHOST / GAMMA;     // 2.58e-12 ms: how long the body keeps a speed once the force is gone
+    var GI = 5;                          // the ghost starts where this particle started (valley 5, mid-board)
+    var hillCurve = [], hillBalls = [];  // the Hill and ball tool: three teeth, twelve particles
+    (function () { for (var i = 0; i < 13; i++) hillCurve.push([0, 0]); for (i = 0; i < 12; i++) hillBalls.push(0); })();
 
     var s = { F: 0, atp: 1000, T: 298, fuel: null, a: 0.8, pF: NaN, pA: NaN, pT: NaN, pAs: NaN,
       t: 0, lab: 0,
       // walker
       kc: 1, km: 1, k: 0, r: 1, kf: 0, kb: 0, n: 0, wait: 1, tm: 0, n0: 0, tm0: 0, shown: 1, h1: 0, h2: 0, t1: 0, t2: 0, tc: 0, lift1: 0, lift2: 0, cx: 0, puff: -1, puffX: 0, evN: 0, evHead: 0, evSince: 0,
       // ratchet
-      rt: 0, acc: 0, on: true, onVis: 1, v: 0, se: 0, mean: 0 };
+      rt: 0, acc: 0, on: true, onVis: 1, v: 0, se: 0, mean: 0,
+      // the old model's ghost
+      gOn: false, gx: 0, gv: 0, gPark: false, gCoast: 0 };
     var wr = { kc: 1, km: 1, k: 0, r: 1, kf: 0, kb: 0 };
     var xs = new Float64Array(NPART), x0 = new Float64Array(NPART), zoff = new Float32Array(NPART);
     var evTime = new Float32Array(NEVW), evDir = new Int8Array(NEVW);
@@ -1702,7 +1721,7 @@
     var built = false;
     var head1, head2, legs, cargo, spring, arrLoad, labLoad, puff, labWalk, labAtp, thermo, fuelBeads;
     var atX = new Float32Array(NATP), atY = new Float32Array(NATP), atZ = new Float32Array(NATP);
-    var parts, ridge, arrDrift, labFlash, labDrift;
+    var parts, ridge, arrDrift, labFlash, labDrift, gh, labGhost;
     var v3a = new THREE.Vector3(), v3b = new THREE.Vector3();
 
     function siteX(k) { return X_W0 + M_STEP * (k - 0.5); }
@@ -1774,10 +1793,33 @@
         s.acc -= DT_R;
         s.on = s.fuel ? flashOn(s.rt) : true;
         ratchetStep(xs, NPART, s.a, s.on, s.T, DT_R, Math.random);
+        if (s.gOn && !s.gPark) ghostStep(s.on, DT_R);
         s.rt += DT_R;
       }
       if (guard >= 40) s.acc = 0;
       s.onVis += ((s.on ? 1 : 0) - s.onVis) * Math.min(1, 25 * dt);
+    }
+    // ── the old model's ghost ──
+    // One step of Newton's law for the ghost, m·dv/dt = F − γ·v, solved exactly while the force is constant:
+    // the speed relaxes to F/γ with the time constant m/γ. The sawtooth force points to a valley floor from both
+    // sides, so a body that reaches the floor inside a step is parked there (as island 2 parks its block).
+    function ghostStep(on, dt) {
+      var f = on ? sawForce(s.gx, s.a) : 0, vt = f / GAMMA, e = Math.exp(-dt / TAU_GHOST);
+      var x = s.gx + vt * dt + (s.gv - vt) * TAU_GHOST * (1 - e);
+      s.gv = vt + (s.gv - vt) * e;
+      if (on) {
+        var k = Math.floor(s.gx / D_STEP), floorX = f < 0 ? k * D_STEP : (k + 1) * D_STEP;
+        if (f < 0 ? x <= floorX : x >= floorX) { x = floorX; s.gv = 0; s.gPark = true; }
+      }
+      s.gx = x;
+    }
+    // Start the ghost where particle GI started and bring it to the present ratchet time. It is parked within the
+    // first 0.1 ms at every setting, so the loop is short.
+    function ghostStart() {
+      s.gx = x0[GI]; s.gv = 0; s.gPark = false;
+      // How far the body coasts once the push ends: its speed on the slope, F/γ, times m/γ.
+      s.gCoast = Math.abs(sawForce(s.gx, s.a)) / GAMMA * TAU_GHOST;
+      for (var t = 0, n = 0; t < s.rt && !s.gPark && n < 2000; t += DT_R, n++) ghostStep(s.fuel ? flashOn(t) : true, DT_R);
     }
     // Mean drift of the crowd since the last change, with its standard error.
     function driftStats() {
@@ -1840,7 +1882,13 @@
         putBall(pm, i, -5 + u / D_STEP, YR + h * sawEnergy(xs[i], s.a) / U_0 + 0.07, ZB + zoff[i], 0.065);
       }
       parts.instanceMatrix.needsUpdate = true;
+      gh.visible = s.gOn;
+      if (s.gOn) {
+        var gu = s.gx - span * Math.floor(s.gx / span);
+        gh.position.set(-5 + gu / D_STEP, YR + h * sawEnergy(s.gx, s.a) / U_0 + 0.07, ZB + 0.32);
+      }
       if (!due(dt)) return;
+      if (s.gOn) setText(labGhost, s.gCoast < 1e-6 ? 'Newton\'s bead: it would coast less than a millionth of a nanometre' : 'Newton\'s bead: it would coast ' + fmt(s.gCoast, 3) + ' nm');
       driftStats();
       var go = drifting();
       arrDrift.setVec(v3a.set(-0.15 * clamp(s.v, -14, 14) / 2, YR - 0.62, ZB + 0.3), v3b.set(go ? 0.15 * clamp(s.v, -14, 14) : 0, 0, 0));
@@ -1871,6 +1919,9 @@
       }
       if (force) walkerRestart();
       if (rChanged) ratchetRestart();
+      var ghostOn = p.ghost === true;
+      if (ghostOn && (!s.gOn || rChanged)) ghostStart();
+      s.gOn = ghostOn;
     }
     function reset(p) {
       if (!built) return;
@@ -2047,6 +2098,19 @@
         labDrift = text(g, '', 0, YR - 0.35, ZB + 0.3, 0.24, css(C.mint));
         g.add(segsOf([-5, YR - 0.25, ZB + 0.3, -4, YR - 0.25, ZB + 0.3, -5, YR - 0.32, ZB + 0.3, -5, YR - 0.18, ZB + 0.3, -4, YR - 0.32, ZB + 0.3, -4, YR - 0.18, ZB + 0.3], C.paper, 0.9));
         text(g, '8 nm', -4.5, YR - 0.5, ZB + 0.3, 0.2, css(C.paper));
+        // The old model's ghost: a pale dashed ring for Newton's bead, a dashed leader and its label. Hidden unless the toggle is on.
+        var gf = [], gk;
+        for (gk = 0; gk < 12; gk++) {
+          var ga = gk * TAU / 12, gb = ga + TAU / 24;
+          gf.push(0.22 * Math.cos(ga), 0.22 * Math.sin(ga), 0, 0.22 * Math.cos(gb), 0.22 * Math.sin(gb), 0);
+        }
+        for (gk = 0; gk < 6; gk++) gf.push(0, 0.3 + 0.2 * gk, 0, 0, 0.41 + 0.2 * gk, 0);
+        gh = new THREE.Group();
+        gh.add(segsOf(gf, C.paper, 0.9));
+        labGhost = text(gh, '', 0, 1.62, 0, 0.22, css(C.paper));
+        gh.position.set(0, YR + 0.07, ZB + 0.32);
+        gh.visible = false;
+        g.add(gh);
         this.anchors = { head: head1, cargo: cargo, ratchetBoard: ratchetBoard, thermoColumn: thermo.fill };     // voyage: what travels on
         this.voyageStands = [posts, trapPost, trapFoot, thermo.stand];
 
@@ -2082,6 +2146,36 @@
             : work <= 0.005 * dG ? 'no work done: ATP is still used, and the load ' + (v < -0.5 ? 'drags the walker back' : 'holds the walker')
             : fmt(100 * work / dG, 0) + ' % (' + fmt(work, 0) + ' of ' + fmt(dG, 0) + ' pN·nm per ATP)']
         ];
+      },
+      ghost: {
+        of: 2,
+        text: 'The pale dashed ring is a bead obeying Newton\'s law alone: force, mass and drag, no random kicks. Both slide into a valley; neither coasts. Then Newton\'s bead sits still, while the real particles jiggle and move on.'
+      },
+      tools: {
+        // Hill and ball: the ratchet's sawtooth as it is now (flat while a flash has it switched off), three teeth wide,
+        // in units of k_BT, with the first twelve particles folded into that window. The walker has no energy curve in
+        // this model (it is a fit of rates), so the load does not appear here.
+        hill: function () {
+          var kT = KB * s.T, top = U_0 / kT, y = s.on ? top : 0, w = (1 - s.a) * D_STEP, win = 3 * D_STEP, i;
+          // The window starts on a peak, so that the valleys lie inside it: x is measured from that peak.
+          for (i = 0; i < 3; i++) {
+            var xv = i * D_STEP, q = 4 * i;
+            hillCurve[q][0] = xv; hillCurve[q][1] = y;
+            hillCurve[q + 1][0] = xv + (D_STEP - w) / 2; hillCurve[q + 1][1] = y / 2;
+            hillCurve[q + 2][0] = xv + D_STEP - w; hillCurve[q + 2][1] = 0;
+            hillCurve[q + 3][0] = xv + D_STEP - w / 2; hillCurve[q + 3][1] = y / 2;
+          }
+          hillCurve[12][0] = win; hillCurve[12][1] = y;
+          for (i = 0; i < 12; i++) hillBalls[i] = (xs[i] - w) - win * Math.floor((xs[i] - w) / win);
+          return { curve: hillCurve, ball: hillBalls, range: [0, 1.1 * top],
+            note: s.on ? 'Sawtooth on: teeth ' + PW.fmt(top, 1) + ' k_BT high' : 'Sawtooth off: particles spread freely' };
+        },
+        // Thermometer and shares: the temperature slider, and the walker's share of steps that go forward, r/(1 + r).
+        heat: function () {
+          var share = s.r / (1 + s.r);
+          if (!(share >= 0 && share <= 1)) share = s.r > 1 ? 1 : 0;
+          return { t: clamp((s.T - 280) / 40, 0, 1), share: share, note: PW.fmt(s.T, 0) + ' K · ' + PW.fmt(100 * share, 1) + ' % of steps go forward' };
+        }
       },
       data: function () {
         return { title: 'Speed against load', cols: ['load (pN)', 'speed at this ATP level (nm/s)', 'speed with plenty of ATP (nm/s)'],
@@ -2151,7 +2245,7 @@
             String.raw`Ratchet: \(dx = (F/\gamma)\,dt + \sqrt{2D\,dt}\,\xi\) in a sawtooth of period 8 nm and height 41.1 pN·nm (10 \(k_BT\) at 298 K, the same at every temperature), which climbs over \((1-a) \cdot 8\) nm and falls over \(a \cdot 8\) nm. \(\gamma = 0.0643\) pN·ms/nm, so \(D = k_BT/\gamma = 64\) nm²/ms at 298 K. On for 0.10 ms, off for 0.05 ms.`,
             'What is measured and what is chosen: the 2.3 nm and the ratio 802·e^(−0.95·F/pN) are the fits of Carter and Cross, written as energies at 298 K; E_a is from Kawaguchi and Ishiwata. Model values: 160 and 330 per second (set to follow Carter and Cross\'s waiting times with about 800 nm/s unloaded), 80 µM, 100 pN·nm, and everything about the ratchet.'
           ],
-          method: 'Walker: event by event. The wait to the next step is the sum of two exponential waiting times; the direction is then drawn. When the walker takes more than 4 steps per second its clock is slowed by 4/k, so the scene never shows more than 4 steps a second, and the label says by how much. A moved slider draws a fresh wait. Ratchet: 150 particles, 15 per valley at the start, placed by an exact Boltzmann draw. While the potential is on, each step of 0.0002 ms is a Langevin step checked by the Metropolis rule, which keeps detailed balance exact across the kinks of the sawtooth; while it is off the step is a plain Gaussian. The scene plays 0.1 ms of ratchet time per second (500 steps), at most 40 steps a frame. A change of asymmetry, temperature or flashing starts the ratchet again.',
+          method: 'Walker: event by event. The wait to the next step is the sum of two exponential waiting times; the direction is then drawn. When the walker takes more than 4 steps per second its clock is slowed by 4/k, so the scene never shows more than 4 steps a second, and the label says by how much. A moved slider draws a fresh wait. Ratchet: 150 particles, 15 per valley at the start, placed by an exact Boltzmann draw. While the potential is on, each step of 0.0002 ms is a Langevin step checked by the Metropolis rule, which keeps detailed balance exact across the kinks of the sawtooth; while it is off the step is a plain Gaussian. The scene plays 0.1 ms of ratchet time per second (500 steps), at most 40 steps a frame. A change of asymmetry, temperature or flashing starts the ratchet again. The old model\'s ghost is one body obeying m·dv/dt = F − γ·v with no random force: F is the same sawtooth force (zero while the potential is off), γ the ratchet\'s drag, m the mass of a 100 kDa protein (1.66×10⁻²² kg). It starts at rest where one particle started, each 0.0002 ms step is the exact solution for a constant force, and it is parked when it reaches a valley floor; the coasting distance on its label is (F/γ)·(m/γ), far too small to draw.',
           observables: 'Walker speed is the model value d·(k₊ − k₋); "counted" is 8 nm times the net steps over the walker\'s own clock since the last change, shown after 20 steps. Ratchet drift is the mean displacement of the 150 particles since the restart over the elapsed ratchet time, ± its standard error; it counts as a drift after 0.02 ms and beyond 3.5 standard errors. Per flash is the drift times 0.15 ms. Advance per ATP is d(r − 1)/(r + 1). Efficiency is F·d·(r − 1)/(r + 1) over the worth of one ATP, which assumes one ATP per step either way. The graph samples 91 loads from 0 to 9 pN, at the current ATP level and at an unlimited one. The staircase shows the last 8 s, at most 64 steps.',
           units: 'Nanometres, piconewtons and milliseconds throughout; k_B = 0.0138065 pN·nm/K. Walker layer: 0.25 m per 8 nm step, real time up to 4 steps per second and slow motion above. Ratchet layer: 1 m per 8 nm tooth, 0.1 ms per second. The ratchet\'s drag is about a thousand times that of a free protein in water, chosen so that its times fall in milliseconds; the drag enters the drift per flash only through the ratio of the flash times to L²/D = 1 ms.',
           limits: 'The walker is a fit, not a mechanism: no heads, no sub-steps, and it never lets go, where a real kinesin falls off after about a hundred steps. Load does not weaken ATP binding, so at low ATP under load it walks too fast (Theory gives the size). Backward steps are assumed to burn ATP. The Arrhenius factor is applied to both stages alike and is an extrapolation outside 15 to 35 °C. The ratchet carries no load, so its efficiency against a force is not measured, and its teeth keep their height in pN·nm while k_BT changes. Typed asymmetries below 0.5 turn the teeth round, and the drift reverses.',

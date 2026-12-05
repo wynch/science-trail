@@ -452,6 +452,11 @@
     }
 
     var dataRows = null;
+    var hillCurve = [[1, 0]], hillBalls = [[0, 0]];
+    (function () {
+      for (var A = 2; A <= 250; A += A < 40 ? 1 : 2) hillCurve.push([A, -curveB[A - 2]]);
+    })();
+    var hillOut = { curve: hillCurve, ball: hillBalls, range: [-9, -5.5], note: '' };      // cropped so the dip near iron shows; lighter values pin to the top edge
     PW.addStation({
       n: 29,
       title: 'Making the elements',
@@ -607,6 +612,28 @@
           s.tp += dt;
           pose((s.tp % PERIOD) / PERIOD);
         } else balls.rotation.y += 0.3 * dt;
+      },
+      // Hill and ball: minus B/A against A, so downhill is tighter binding. The curve is the graph's formula line along the valley
+      // (A = 1, every A to 40, then every second A to 250); the ball is the chosen nucleus, or the nuclei of the process, at their own B/A.
+      tools: {
+        hill: function () {
+          var pr = s.pr, k;
+          if (pr) {
+            hillBalls.length = pr.pins.length;
+            for (k = 0; k < pr.pins.length; k++) {
+              var q = pr.pins[k];
+              if (!hillBalls[k]) hillBalls[k] = [0, 0];
+              hillBalls[k][0] = q[0] + q[1]; hillBalls[k][1] = -perNucleon(q[0], q[1]);
+            }
+          } else {
+            hillBalls.length = 1;
+            if (!hillBalls[0]) hillBalls[0] = [0, 0];
+            hillBalls[0][0] = s.A; hillBalls[0][1] = s.A > 1 ? -(isNaN(s.bm) ? s.bf : s.bm) : 0;
+          }
+          hillOut.note = pr ? 'Releases ' + PW.fmt(pr.Q, 2) + ' MeV, downhill toward iron'
+            : 'Bound by ' + PW.fmt(s.A > 1 ? -hillBalls[0][1] : 0, 2) + ' MeV per nucleon';
+          return hillOut;
+        }
       },
       readoutCore: 3,
       readout: function () {
@@ -1464,6 +1491,9 @@
     }
 
     var dataRows = null;
+    var HILLN = 120, hillCurve = [], hillSg = 0;
+    for (var hk = 0; hk < HILLN; hk++) hillCurve.push([0, 0]);
+    var hillOut = { curve: hillCurve, ball: 0, level: 0, range: [-2.5, 3], note: '' };
     PW.addStation({
       n: 31,
       title: 'The chemical bond',
@@ -1653,6 +1683,23 @@
         if (Math.abs(s.R - s.sampR) > 0.01 || s.sg !== s.sampSg) { s.sampR = s.R; s.sampSg = s.sg; s.todo = NP; }
         if (s.todo > 0) refill(CHUNK);
         if (dt > 0) cloud.rotation.x += 0.2 * dt;
+      },
+      // Hill and ball: E±(R) − E(∞) of the chosen orbital (H₂⁺, one electron), from the nuclei's closest reach 0.35 a₀ out to 8 a₀,
+      // cropped to −2.5..3 eV so the 1.76 eV well reads. Ball: the present R. Dashed level: the nuclei's total energy when they move, else E(∞) = 0.
+      tools: {
+        hill: function () {
+          if (hillSg !== s.sg) {
+            hillSg = s.sg;
+            for (var i = 0; i < HILLN; i++) {
+              var R = 0.35 + (RHI - 0.35) * i / (HILLN - 1);
+              hillCurve[i][0] = R; hillCurve[i][1] = energy(R, hillSg) * HART;
+            }
+          }
+          hillOut.ball = s.R;
+          hillOut.level = s.vib ? s.etot * HART : 0;
+          hillOut.note = 'Bond energy ' + PW.fmt(s.E, 2) + ' eV at ' + PW.fmt(s.R, 2) + ' a₀';
+          return hillOut;
+        }
       },
       readoutCore: 2,
       readout: function () {

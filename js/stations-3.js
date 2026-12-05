@@ -1104,6 +1104,64 @@
     function betaOf(p) { return Math.min(0.95, Math.max(0, numOr(p.v, DEF.v))); }
     function isOnce(p) { return p.trip === 'once'; }
 
+    // ── The old model's ghost (island 1) ──
+    // Everyday motion: speeds simply add and every clock agrees. The pulse in the moving clock then keeps its full
+    // speed c up and down and gains the clock's speed sideways, velocity (±βc, ±c), so the moving clock ticks in
+    // step with the still one: the ghost pulse is at (xr, yL) and its count is ticksL. Its path has a corner at
+    // each mirror hit of the still clock, at each turn of the track and at each change of speed; the corners are
+    // kept with their times (a few numbers per event, toggle on or off) and the dashed line joins those of the
+    // last GSPAN seconds, the span of the amber trail (400 points at 60 a second).
+    var GNV = 32, GSPAN = 400 / 60;
+    var GX = new Float32Array(GNV), GY = new Float32Array(GNV), GT = new Float32Array(GNV), gn = 0;
+    var ghLine = null, ghDot, ghLab, ghPos, ghDist, ghOn = false, ghShown = -1, ghK = 0, ghD = 0;
+
+    function gPush(x, y, t) {
+      if (gn === GNV) { GX.copyWithin(0, 1); GY.copyWithin(0, 1); GT.copyWithin(0, 1); gn--; }
+      GX[gn] = x; GY[gn] = y; GT[gn] = t; gn++;
+    }
+    // Called at the end of a step in which the still clock's pulse hit a mirror (hy) or the moving clock turned (hx).
+    function ghostEvents(beta, hy, hx) {
+      var sy = -1, sx = -1, ym = 0, xw = 0, x, y;
+      if (hy) { ym = dL < 0 ? YT : YB; sy = Math.abs(yL - ym) / CS; }               // seconds since the mirror hit
+      if (hx) { xw = dirX < 0 ? XB : XA; sx = Math.abs(xr - xw) / (beta * CS); }    // seconds since the turn
+      if (hx && sx >= sy) {
+        y = yL - dL * CS * sx;
+        if (hy) y = 2 * ym - y;                                                      // the turn came before the mirror hit
+        gPush(xw, y, tHome - sx);
+      }
+      if (hy) {
+        x = xr - dirX * beta * CS * sy;
+        if (hx && sy > sx) x = 2 * xw - x;                                           // the mirror hit came before the turn
+        gPush(x, ym, tHome - sy);
+      }
+      if (hx && sx < sy) gPush(xw, yL - dL * CS * sx, tHome - sx);
+    }
+    function gPut(x, y) {
+      var k = ghK * 3;
+      if (ghK > 0) ghD += Math.sqrt((x - ghPos[k - 3]) * (x - ghPos[k - 3]) + (y - ghPos[k - 2]) * (y - ghPos[k - 2]));
+      ghPos[k] = x; ghPos[k + 1] = y; ghPos[k + 2] = 0.03;
+      ghDist[ghK] = ghD;
+      ghK++;
+    }
+    function ghostDraw() {
+      var t0 = tHome - GSPAN, i = 0, f, nx, ny, nt, geo = ghLine.geometry;
+      ghK = 0; ghD = 0;
+      while (i < gn && GT[i] <= t0) i++;
+      if (i > 0) {                                  // the oldest piece is cut at exactly GSPAN seconds ago
+        nx = i < gn ? GX[i] : xr; ny = i < gn ? GY[i] : yL; nt = i < gn ? GT[i] : tHome;
+        f = (t0 - GT[i - 1]) / (nt - GT[i - 1]);
+        gPut(GX[i - 1] + f * (nx - GX[i - 1]), GY[i - 1] + f * (ny - GY[i - 1]));
+      }
+      for (; i < gn; i++) gPut(GX[i], GY[i]);
+      gPut(xr, yL);
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.lineDistance.needsUpdate = true;
+      geo.setDrawRange(0, ghK);
+      ghDot.position.set(xr, yL, 0.03);
+      ghLab.position.x = xr;
+      if (ghShown !== ticksL) { ghShown = ticksL; ghLab.setText('everyday rule: ' + ticksL + ' ticks'); }
+    }
+
     function gamma(p) {
       var b = betaOf(p);
       return 1 / Math.sqrt(1 - b * b);
@@ -1172,6 +1230,7 @@
       tHome = 0; tauR = 0; done = false;
       sn = 0; sAcc = 0; sDt = 0.1;
       pushSample();
+      gn = 0; gPush(XA, YB, 0); ghShown = -1;
       lastOnce = isOnce(p); lastBeta = betaOf(p);
       tagState = -1;
       trail.clear();
@@ -1182,6 +1241,7 @@
 
     // Move both clocks forward by `step` seconds of island time.
     function advance(step, beta, gam) {
+      var tk0 = ticksL, dx0 = dirX;
       yL += dL * CS * step;
       if (yL >= YT) { yL = 2 * YT - yL; dL = -1; ticksL++; }
       else if (yL <= YB) { yL = 2 * YB - yL; dL = 1; ticksL++; }
@@ -1199,6 +1259,7 @@
       // Island time and the moving clock's own (proper) time: dτ = dt/γ.
       tHome += step;
       tauR += step / gam;
+      if (ticksL !== tk0 || dirX !== dx0) ghostEvents(beta, ticksL !== tk0, dirX !== dx0);
       sAcc += step;
       if (sAcc >= sDt) { sAcc = 0; pushSample(); }
     }
@@ -1234,8 +1295,13 @@
         { key: 'trip', label: 'Journey', lvl: 1, type: 'select', value: DEF.trip, options: [
           { value: 'shuttle', label: 'Keep going back and forth' },
           { value: 'once', label: 'One round trip, then compare' }
-        ] }
+        ] },
+        { key: 'ghost', label: 'Show the old model', type: 'toggle', value: false, lvl: 1 }
       ],
+      ghost: {
+        of: 1,
+        text: 'The pale dashed zigzag is the light\'s path if speeds simply added, as in Motion: the moving clock would then tick in step with the still one. At low speed the two paths agree; near light speed they part.'
+      },
       build: function (g) {
         var clockL = makeClock(C.steel);
         clockL.position.x = XL;
@@ -1294,6 +1360,23 @@
         hl.position.set(XL - 1.3, (YB + YT) / 2, 0);
         g.add(hl);
 
+        // The old model's ghost: hidden, and so not drawn, until the toggle is on.
+        ghPos = new Float32Array((GNV + 2) * 3); ghDist = new Float32Array(GNV + 2);
+        var gg = new THREE.BufferGeometry();
+        gg.setAttribute('position', new THREE.BufferAttribute(ghPos, 3).setUsage(THREE.DynamicDrawUsage));
+        gg.setAttribute('lineDistance', new THREE.BufferAttribute(ghDist, 1).setUsage(THREE.DynamicDrawUsage));
+        gg.setDrawRange(0, 0);
+        ghLine = new THREE.Line(gg, new THREE.LineDashedMaterial({
+          color: C.paper, dashSize: 0.13, gapSize: 0.09, transparent: true, opacity: 0.75 }));
+        ghLine.frustumCulled = false;
+        ghDot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8),
+          new THREE.MeshBasicMaterial({ color: C.paper, transparent: true, opacity: 0.85 }));
+        ghLab = PW.label('everyday rule', { h: 0.26, color: css(C.paper) });
+        ghLab.position.set(XA, YT + 1.85, 0);
+        ghLine.visible = ghDot.visible = ghLab.visible = false;
+        ghOn = false;
+        g.add(ghLine); g.add(ghDot); g.add(ghLab);
+
         reset(DEF);
       },
       reset: reset,
@@ -1303,6 +1386,7 @@
         var once = isOnce(p);
         // A new journey type, or a new speed during a single trip, starts the comparison afresh.
         if (once !== lastOnce || (once && beta !== lastBeta)) reset(p);
+        else if (beta !== lastBeta) gPush(xr, yL, tHome);     // ghost: a change of speed puts a corner in the old model's path
         lastOnce = once; lastBeta = beta;
 
         if (!done) {
@@ -1316,6 +1400,9 @@
         }
         setTags(once, beta);
         place(gam, beta);
+        var gOn = !!p.ghost;
+        if (gOn !== ghOn) { ghOn = gOn; ghLine.visible = ghDot.visible = ghLab.visible = gOn; }
+        if (gOn) ghostDraw();
       },
       readoutCore: 3,
       readout: function (p) {
@@ -1372,7 +1459,7 @@
       deep: {
         hood: {
           model: String.raw`Two light clocks with mirrors 3 m apart and light at \(c = 4\) m/s. Everything is computed in the island's rest frame. Moving clock: \(\dot x = \pm\beta c\); light pulse \(\dot y = \pm c/\gamma\), so that its total speed stays \(c\); own time \(\dot\tau = 1/\gamma\); drawn width 1.4 m divided by \(\gamma = 1/\sqrt{1 - \beta^2}\). The clock turns round instantly at \(x = -1.6\) m and \(x = 4.9\) m, so a round trip is 13 m.`,
-          method: String.raw`Straight-line motion advanced by the frame time, with exact reflection at the mirrors and at the ends of the track, so there is no integration error. In the single-trip mode the last step is cut to end exactly at home, and a change of speed restarts the trip. The speed is clamped to 0–0.95 c. Tick histories are sampled every 0.1 s and thinned to half each time 512 samples are reached. No random numbers.`,
+          method: String.raw`Straight-line motion advanced by the frame time, with exact reflection at the mirrors and at the ends of the track, so there is no integration error. In the single-trip mode the last step is cut to end exactly at home, and a change of speed restarts the trip. The speed is clamped to 0–0.95 c. Tick histories are sampled every 0.1 s and thinned to half each time 512 samples are reached. No random numbers. The old model's ghost is not a second simulation: in everyday (Galilean) motion the pulse of the moving clock has velocity \((\pm\beta c, \pm c)\), speed \(c\sqrt{1+\beta^2}\), and ticks every 0.75 s like the still clock, so its dot is drawn at the moving clock's \(x\) with the still pulse's height, its count is the still clock's, and the dashed line joins the exact corners of that path (mirror hits, turns, changes of speed) over the last 6.67 s, the span of the amber trail.`,
           observables: String.raw`A tick is one mirror hit, so the clock at rest ticks every 0.75 s. "Clock time" shows island time \(t\) and the traveller's \(\tau = \int dt/\gamma\). The graph plots the fractional tick counts \(ct/3\) and \(c\tau/3\) against island time, beside the curve \(\gamma(\beta)\).`,
           units: String.raw`Light is slowed to 4 m/s, a factor \(7.5\times10^7\) below 299,792,458 m/s. Lengths and times are otherwise real, so 0.6 c is 2.4 m/s. Nothing else is rescaled: \(\gamma\) is the true value for the chosen \(v/c\).`,
           limits: String.raw`You see the island's bookkeeping, not what a camera would record: light-travel delays, Doppler shifts and the apparent rotation of fast objects are left out. The turn-around is instant, with no acceleration phase. The traveller's own account, in which the home clock jumps ahead at the turn, is not shown. Gravity's effect on clocks is absent.`,
