@@ -102,6 +102,29 @@
     var o = new THREE.Vector3(), v = new THREE.Vector3();
     var gx = new Float32Array(4), gy = new Float32Array(4);
 
+    // For the Sweep view. A sweep reads each row 4 s into a run. The rows that change in the crash (amber, blue,
+    // energy lost) are results only if that moment falls after the crash and before the carts start again:
+    // true when it does so, with 0.1 s to spare, for the set-up given.
+    function after4(m2, e, v1, cm) {
+      var tc = (4.6 - 0.45 - 0.45 * Math.sqrt(m2)) / v1;                 // s, the crash: gap between the carts' faces / closing speed
+      var x1 = -3.4 + v1 * tc, x2 = 1.2, sum = M1 + m2;
+      var u1 = (M1 - m2 * e) * v1 / sum, u2 = M1 * (1 + e) * v1 / sum;   // speeds after the crash, as update() sets them
+      if (cm) { var xc = (M1 * x1 + m2 * x2) / sum, V = M1 * v1 / sum; x1 -= xc; x2 -= xc; u1 -= V; u2 -= V; }
+      function out(x, u) { return u > 1e-9 ? (TRACK - x) / u : u < -1e-9 ? (TRACK + x) / -u : Infinity; }
+      var again = Math.min(T_MAX, tc + Math.min(out(x1, u1), out(x2, u2)) + 1.5);   // s, when the carts start again
+      return tc < 3.9 && again > 4.1;
+    }
+    // Total momentum (row 2) and the centre of mass (row 4) hold through a run. The other three are offered only
+    // where every one of the nine runs of a sweep, along any of the three sliders, is read after its crash.
+    function sweepRows(p) {
+      var all = true, cm = !!p.cm, i, f;
+      for (i = 0; i < 9 && all; i++) {
+        f = i / 8;
+        all = after4(0.5 + 4.5 * f, p.e, p.v1, cm) && after4(p.m2, f, p.v1, cm) && after4(p.m2, p.e, 1 + 3 * f, cm);
+      }
+      return all ? [0, 1, 2, 3, 4] : [2, 4];
+    }
+
     var controls = [
       { key: 'm2', label: 'Mass of the blue cart', plain: 'How heavy the blue cart is', lvl: 1, min: 0.5, max: 5, hardMin: 0.1, hardMax: 20, step: 0.5, value: 2, unit: 'kg' },
       { key: 'e', label: 'Bounce (0 sticks, 1 springs)', plain: 'Bounciness', lvl: 1, min: 0, max: 1, step: 0.05, value: 0.8, unit: '' },
@@ -210,6 +233,66 @@
         miss: 'Many expect the moving cart to shove the big one along and keep going. A heavy, springy cart throws it back instead.'
       },
       notYet: 'Real balls bounce less the harder they hit. Here a cart keeps the same bounciness at every speed.',
+      sweep: { rows: sweepRows },
+      tasks: [
+        // Conservation, anchor and scale. Carts that stick share the amber cart's momentum: v = m₁·v₁ / (m₁ + m₂).
+        // Anchor: Bounce 0, 3 m/s into the 2 kg cart, 3 kg·m/s over 3 kg = 1 m/s. Then only the blue cart's mass
+        // changes: 5 kg (0.5 m/s), 0.5 kg (2 m/s), 4 kg (0.6 m/s); at each the two wrong models below and the right
+        // answer lie more than 10 % apart (at 1 kg they would not: 2 and 2.12 m/s). Judged by the run: the value is the blue
+        // cart's speed after this run's crash (null until the carts have met), 0.5, 2 and 0.6 m/s.
+        { text: 'Bounce 0: the 1 kg amber cart, at 3 m/s, sticks to the 2 kg blue cart. They roll on at 1 m/s. Change one thing, as below: how fast?',
+          hint: 'Nothing outside pushes on the pair, so the total momentum is the same before and after. Ask what mass now shares it.',
+          guess: { unit: 'm/s', tol: 0.1,
+                   from: { m2: 2, e: 0, v1: 3, cm: false },
+                   value: function (p) { return p.e === 0 && s.e === 0 && s.m2 === p.m2 && s.speed === p.v1 && s.tHit >= 0 ? s.v2 : null; },
+                   then: [
+                     { m2: 5, e: 0, v1: 3, cm: false },
+                     { m2: 0.5, e: 0, v1: 3, cm: false },
+                     { m2: 4, e: 0, v1: 3, cm: false }
+                   ],
+                   how: 'Total momentum stays 3 kg·m/s. After sticking, both carts share it: 3 divided by their total mass. With the 5 kg cart: 3 / 6 = 0.5 m/s.',
+                   wrong: [
+                     // The speed as one over the blue cart's mass alone: from 1 m/s at 2 kg, (2 kg)/m₂.
+                     { value: function (p) { return p.e === 0 && p.m2 !== 2 ? M1 * p.v1 / (M1 + 2) * 2 / p.m2 : null; },
+                       say: 'That scales the speed with one over the blue cart’s mass alone. The amber cart rides along too: both masses share the momentum.' },
+                     // All the momentum given to the blue cart alone: 3 kg·m/s over m₂.
+                     { value: function (p) { return p.e === 0 ? M1 * p.v1 / p.m2 : null; },
+                       say: 'That gives all the momentum to the blue cart alone. The amber cart rides along too: divide by the mass of both.' },
+                     // Moving energy kept instead of momentum: ½·m₁·v₁² = ½·(m₁ + m₂)·v².
+                     { value: function (p) { return p.e === 0 ? p.v1 * Math.sqrt(M1 / (M1 + p.m2)) : null; },
+                       say: 'That keeps the moving energy the same. A sticking crash turns part of it into heat; only the momentum is kept.' }
+                   ] } },
+        // Boundary between the two quest steps (rolls on, bounces back): the amber cart stops dead when
+        // v₁' = (m₁ − m₂·e)·v₁ / (m₁ + m₂) = 0, that is m₂·e = 1 kg. On the sliders' grid above 1 kg: 2 kg with 0.5,
+        // 2.5 kg with 0.4, 4 kg with 0.25, 5 kg with 0.2. Judged on the crash itself: latch.r is the amber cart's speed
+        // after it as a share of its speed before.
+        { text: 'Set Mass of the blue cart above 1 kg. Find a setting of Bounce (0 sticks, 1 springs) at which the amber cart stops dead after the crash.',
+          hint: 'With a 1 kg blue cart and Bounce 1 the amber cart stops. A heavier blue cart throws it back: what must then give?',
+          done: function () { return s.m2 > 1 && s.tHit >= 0 && Math.abs(latch.r) < 0.01; },
+          // The answer is Bounce = 1 kg / mass. The Bounce slider moves in steps of 0.05, so some masses have no step
+          // that does it (3 kg would need 0.333).
+          none: function (p) {
+            var k = 1 / p.m2 / 0.05;
+            return !(p.m2 > 1) ? 'Mass of the blue cart is not above 1 kg: this crash does not count.'
+              : Math.abs(k - Math.round(k)) > 1e-6 ? 'With this mass, no step of the Bounce slider stops the amber cart exactly. Try another mass.' : null;
+          },
+          at: { m2: 2, e: 0.5 },
+          say: 'The amber cart stops when the blue cart’s mass in kilograms times the bounce is 1. A duller bounce and it rolls on; a springier one throws it back.' }
+      ],
+      why: {
+        q: 'The 1 kg amber cart brings 2.50 kg·m/s to the 2 kg blue cart (Bounce 0.8). Afterwards the blue cart alone carries 3.00 kg·m/s. How can it carry more than there was?',
+        options: [
+          'The springy bounce adds momentum to the pair',
+          'The amber cart handed over all it had, and more',
+          'The amber cart now has −0.50: backward counts as minus'
+        ],
+        answer: 2,
+        because: [
+          'A bounce adds none: the carts push each other equally hard, in opposite directions. The total reads 2.50 before and after.',
+          'True, but how can it give more than it had? Because momentum has a direction: rolling backward, the amber cart now holds −0.50.',
+          'Yes. Momentum has a direction. 3.00 forward and 0.50 backward make 2.50, the same total as before the crash.'
+        ]
+      },
       explore: {
         title: 'Crashes',
         text: 'Watch the two arrows. In the crash the amber cart hands some of its motion to the blue cart, yet the two bars together always reach the same mark. A heavy, bouncy blue cart throws the amber one back. A light one lets it through.'
@@ -461,13 +544,15 @@
     // The planet has mass 1 kg, so energy per kg reads as joules and r × v as kg·m²/s.
     var s = {
       x: R0, z: 0, vx: 0, vz: 0, GM: GM1, speed: 1, mass: 1, starR: STAR_R, frame: 0,
-      acc: 0, t: 0, ang: 0, lap0: 0, Tm: 0,
+      acc: 0, t: 0, ang: 0, lap0: 0, Tm: 0, vFar: 0,
       triSteps: 13, stepIn: 0, on: true, slot: 0, tri: 0, fx: R0, fz: 0, wA: 0, rate: 0
     };
     var el = { r: R0, sp: 0, E: 0, h: 0, ecc: 0, a: R0 };
     // For the quest: the closest the planet has come to the star, and whether it has left on an open path
     // (energy >= 0). Both outlive the automatic relaunches and are cleared only when the island is reset.
     var latch = { minR: Infinity, esc: false };
+    // For the tasks. s.vFar is the speed at the step where the swept angle first passes half a turn: the planet is
+    // then straight across the star from its launch point (0 until this launch has got there). s.Tm is the timed lap.
     var plane, star, halo, planet, arrG, arrV, lblG, lblV, trail, fan, fanPos, conic, conicPos;
     var nearMark, farMark, nearLabel, farLabel, wedgeLabel;
     var o = new THREE.Vector3(), v = new THREE.Vector3();
@@ -562,7 +647,7 @@
       star.scale.setScalar(s.starR);
       halo.scale.setScalar(s.starR * 1.8);
       s.frame = 0;
-      s.acc = 0; s.t = 0; s.ang = 0; s.lap0 = 0; s.Tm = 0;
+      s.acc = 0; s.t = 0; s.ang = 0; s.lap0 = 0; s.Tm = 0; s.vFar = 0;
       // Wedge time: a twelfth of the Kepler period, kept between 0.25 s and 0.8 s; 0.5 s for an open path.
       var q = elements();
       var tau = q.E < 0 ? clamp(TAU * Math.sqrt(q.a * q.a * q.a / s.GM) / 12, 0.25, 0.8) : 0.5;
@@ -573,6 +658,23 @@
       setConic(p.speed);
       trail.clear();
       draw();
+    }
+
+    // For the task. The speed the planet is launched with, m/s (as launch() sets it).
+    function launchSpeed() { return s.speed * Math.sqrt(s.GM / R0); }
+    // The distance of the path straight across the star from the launch point, m: the nearest point for a launch
+    // below circle speed, the farthest above it. From the live state, like every readout.
+    function across() {
+      var q = elements(), pp = q.h * q.h / s.GM;
+      return s.speed < 1 ? pp / (1 + q.ecc) : (q.ecc < 1 ? pp / (1 - q.ecc) : Infinity);
+    }
+    // Why this launch never gets straight across the star, or '' when it does. The limits are those of update().
+    function blocked() {
+      var q = elements(), d = across();
+      if (q.E >= 0) return 'This path is open: the planet leaves and never gets across the star. Launch slower.';
+      if (s.speed >= 1 && d > R_MAX) return 'This oval reaches past 8 m, where the island ends: the planet is sent back to its start before it gets across. Launch slower.';
+      if (s.speed < 1 && d < s.starR + 0.12) return 'The planet hits the star before it gets across. Launch faster.';
+      return '';
     }
 
     PW.addStation({
@@ -595,6 +697,46 @@
       },
       notYet: 'Here every oval closes on itself. Mercury’s real orbit slowly turns, and a sliver of that turning defies Newton’s gravity.',
       notYetAt: 22,
+      // Rows that are results: the energy and angular momentum of the launch (row 3) and the area swept per second
+      // (row 4) hold through a run. "Distance, speed" (row 1) is one moment of the orbit.
+      sweep: { rows: [3, 4] },
+      tasks: [
+        // Equal areas at the two ends of the oval: distance × speed is the same at launch and straight across the star.
+        // Run form: the learner picks the oval. At lock-in the run waits at launch, so the screen shows the launch
+        // distance and speed and the white dot's distance, never the speed across. `at`: 0.82 puts the dot half as far
+        // (nearest 1.52 m, launch 2.01 m/s, across 3.97 m/s).
+        { text: 'The planet starts 3 m from the star, at the speed on the readout. Straight across the star, a white dot gives its distance there. Predict its speed there.',
+          hint: 'At the nearest and the farthest point, distance times speed is the same. Compare the two distances.',
+          at: { speed: 0.82 },
+          guess: { unit: 'm/s', tol: 0.1,
+            value: function () { return s.vFar > 0 ? s.vFar : null; },
+            how: 'Equal areas: distance times speed is the same at both ends of the oval. A dot half as far means twice the speed; twice as far, half the speed.',
+            wrong: [
+              { value: function () { return launchSpeed(); },
+                say: 'That is the launch speed again. The planet does not keep its speed all the way round: distance times speed is what stays the same.' },
+              { value: function () { var d = R0 / across(); return launchSpeed() * d * d; },
+                say: 'That scales the speed with the distance squared. The pull goes as the square; between these two points the speed goes as one over the distance.' }
+            ],
+            ready: function () {
+              return blocked() || (elements().ecc < 0.15
+                ? 'That is a circle, or close to one: the speed hardly changes. Set Launch speed to 0.92 or less, or to 1.08 or more.' : null);
+            },
+            none: function () { return s.vFar > 0 ? null : (blocked() || null); } } }
+      ],
+      why: {
+        q: 'Launched at 0.80 × circle speed, the planet moves at 1.96 m/s out at 3 m and at 4.16 m/s at its nearest, 1.41 m. Why is it fastest nearest the star?',
+        options: [
+          'It fell inward, and falling trades height for speed',
+          'The pull is strongest there, and a strong pull means speed',
+          'The star gives it extra energy as it swings round'
+        ],
+        answer: 0,
+        because: [
+          'Yes. On the way in the pull points partly along the motion and speeds the planet up. On the way out it points against the motion and slows it.',
+          'Strongest, yes, but a pull changes speed; it does not set it. Just past the nearest point the pull is still near its strongest, and the planet is already slowing.',
+          'The star adds no energy: the planet comes back to 3 m at the very speed it left with. It trades height for speed, like a ball in a dip.'
+        ]
+      },
       level: 'First-year university',
       law: 'F = G·M·m / r²',
       text: 'The star pulls the planet inward (violet arrow) while the planet keeps moving sideways (mint arrow). The shaded wedges each take the same time, and each has the same area. Launch slower and the planet dips close; launch faster and it swings wide or leaves for good.',
@@ -716,6 +858,7 @@
           dth = Math.atan2(cr, ox * s.x + oz * s.z);
           prev = s.ang;
           s.ang += dth;
+          if (s.vFar === 0 && Math.abs(s.ang) >= Math.PI) s.vFar = Math.sqrt(s.vx * s.vx + s.vz * s.vz);
           if (Math.abs(s.ang) >= TAU && dth !== 0) {
             var tc = s.t + (TAU - Math.abs(prev)) / Math.abs(dth) * H;
             s.Tm = tc - s.lap0;
@@ -1049,6 +1192,24 @@
         after: 1
       },
       notYet: 'Real ripples are choosy: tiny ones and long ones travel at different speeds. Here every ripple keeps the same pace.',
+      // No tasks. The only scaling law here, λ = v/f, is printed on the Wavelength row, and nothing on the island is
+      // measured by a run that a ratio argument predicts; the peg positions follow hyperbolas, not a round rule.
+      // The why: at the default set-up (1 Hz, 2 m/s, gap 2.5 m) the pegs stand 2.35 m either side of the centre of the
+      // front edge, 5.36 m from the nearer ball and 6.36 m from the farther one: 1.00 m apart, half of λ = 2.00 m.
+      why: {
+        q: 'With the balls 2.5 m apart and λ = 2.00 m, each of the two mint pegs is 1.00 m farther from one ball than from the other. Why does crest always meet dip there?',
+        options: [
+          'One wave’s path is longer by half a wavelength',
+          'One wave travels farther, so it arrives later and weaker',
+          'The pegs stand where the rings of the two balls cross'
+        ],
+        answer: 0,
+        because: [
+          'Yes. 1.00 m is half of λ, so the farther ball’s wave arrives half a period late: its crests come in with the other’s dips, every time.',
+          'True, but how late is what counts. A whole wavelength late, crest meets crest and the water heaves. Half a wavelength late, crest meets dip.',
+          'The rings cross everywhere, also where the water heaves. What sets the pegs apart is the 1.00 m of extra path: half a wavelength.'
+        ]
+      },
       level: 'First-year university',
       law: 'v = f·λ',
       text: 'Two bobbing balls send out rings. Where crest meets crest the water heaves; where crest meets trough it stays calm. The mint pegs mark where theory puts the calm water. Shift the phase to slide them, or switch to a wave meeting its own reflection.',
@@ -1369,6 +1530,40 @@
       },
       notYet: 'These particles never stick to each other, so this gas could never turn into a liquid, however cold it gets.',
       notYetAt: 33,
+      tasks: [
+        // Anchor and scale. The thermostat ties the rms speed to 2.2·√(T/300) m/s: temperature is the energy of
+        // motion, so the speed goes as its square root. Anchor 100 K, 1.27 m/s; then four times the temperature
+        // (twice: 2.54 m/s) and nine times (three times: 3.81 m/s). The value is the live rms speed of the 140
+        // particles, read once the thermostat has brought it to the new setting.
+        { text: 'At 100 K the particles’ rms speed, the second number of “Mean, rms speed”, is 1.27 m/s. Change the Temperature as below: what rms speed now?',
+          hint: 'Temperature measures the energy of motion, and that energy goes as the speed squared. Ask what the change does to the energy first.',
+          guess: { unit: 'm/s', tol: 0.1,
+                   value: function (p) { return Math.abs(rms / (VREF * Math.sqrt(p.T / 300)) - 1) < 0.005 ? rms : null; },
+                   then: [{ T: 400 }, { T: 900 }],
+                   how: 'Temperature goes as the mean moving energy, ½·m·v². Four times the temperature: four times v², twice the speed. Nine times: three times the speed.',
+                   wrong: [
+                     // Speed in step with the temperature: T/(100 K) where the law has its square root.
+                     { value: function (p) { return p.T === 100 ? null : rms * Math.sqrt(p.T / 100); },
+                       say: 'That scales the speed with the temperature. Temperature follows the energy of motion, which goes as the speed squared.' },
+                     // The anchor's speed again.
+                     { value: function (p) { return p.T === 100 ? null : rms / Math.sqrt(p.T / 100); },
+                       say: 'That is the speed at 100 K again. Hotter means faster: “Temperature from motion” is worked out from this very speed.' }
+                   ] } }
+      ],
+      why: {
+        q: 'At 300 K, squeeze the gas to half its volume: the pressure about doubles, yet “Temperature from motion” still reads 300 K. Where does the extra push come from?',
+        options: [
+          'Squeezing makes the particles fly faster',
+          'Each patch of wall is hit twice as often',
+          'Crowded particles bump into each other more often'
+        ],
+        answer: 1,
+        because: [
+          'No: the temperature from motion is unchanged, so each hit is as hard as before. Here the walls hold the gas at 300 K while you squeeze.',
+          'Yes. The same particles at the same speeds in half the room: each square metre of wall takes about twice as many hits, each as hard as before.',
+          'They do, but a hit between two particles pushes on no wall. Pressure counts only the hits on the walls, and those come twice as often.'
+        ]
+      },
       level: 'First-year university',
       law: 'P·V = N·k·T',
       text: 'Each dot is a gas particle. Heat the gas and the particles fly faster and hit the walls harder. Push the piston in and they hit more often. Both raise the pressure. The graph sorts the particles by speed and compares them with the Maxwell–Boltzmann curve.',

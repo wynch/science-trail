@@ -21,7 +21,7 @@
     controls.forEach(function (c) { o[c.key] = c.type === 'button' ? 0 : c.value; });
     return o;
   }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function gauss() { return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(TAU * Math.random()); }
 
@@ -657,6 +657,21 @@
       },
       notYet: 'Nothing here says why separate molecules stick to each other at all, so that a gas can turn to liquid.',
       notYetAt: 33,
+      // No tasks: the island has no slider that scales a law (the wavenumbers are measured data), and the one search
+      // it offers, the lone-pair push that fits water's angle, is already a Try-it.
+      // The why names CO₂ in full, so it is true whatever molecule is on show; 667, 1388 and 2349 cm⁻¹ are MOLS.CO2.tri.wn,
+      // as the readout prints them. Explore has both selects.
+      why: { q: 'In CO₂ the bend (667 cm⁻¹) absorbs infrared, but the symmetric stretch (1388 cm⁻¹) does not. Why?',
+        options: ['CO₂ has no dipole at rest, so light cannot grip it', 'The stretch is too fast for infrared light to follow', 'In the stretch the two bond dipoles stay equal and cancel'],
+        answer: 2,
+        because: [
+          'True at rest, but not the reason: the bend starts from the same zero dipole and absorbs. What counts is whether the motion changes the dipole.',
+          'It is not speed: the asymmetric stretch is faster still, 2349 cm⁻¹, and it absorbs. All three lie in the infrared.',
+          'Yes. Both bonds lengthen together, so their dipoles grow equally and still cancel: the dipole stays zero. Bending tips them to one side, and a dipole appears.'
+        ] },
+      // Sweep: the one slider is the lone-pair push, and the bond angle is the one row it moves. The wavenumber and
+      // the count of lone pairs are constants of the molecule: flat lines.
+      sweep: { rows: [1] },
       explore: { title: 'Shapes of molecules' },
       level: 'Second-year university',
       law: 'ν̃ = (1/2πc)·√(k/μ)',
@@ -987,7 +1002,8 @@
     var S = { Lx: 1, Ly: 1, pe: 0, vir: 0, ke: 0 };
     var st = {
       Tslide: 0.7, quench: false, clicks: 0, Tk: 0.7, P: 0, pe: 0, nbar: 0, xtal: 0, E0: 0, hasRef: false, drift: 0,
-      moving: false, ymax: 4, b2T: -1, b2: 0, gas: '', phase: '', tick: 0
+      moving: false, ymax: 4, b2T: -1, b2: 0, gas: '', phase: '', tick: 0,
+      age: 0, solidT: 0         // seconds of run since the last reset, and how many of its seconds 5 to 15 read "solid" (the challenge)
     };
     var mesh, tFill, tMark, tLabel, nNeedle, topLabel, barMesh, barL, barR, barLabel, gMark, gLabel;
     var cols = [];
@@ -1186,7 +1202,7 @@
       orderStats();
       st.Tk = temperature(); st.pe = S.pe / N; st.nbar = orderStats.nbar; st.xtal = orderStats.xtal;
       st.P = (S.ke + 0.5 * S.vir) / (S.Lx * S.Ly);
-      st.hasRef = false; st.drift = 0; st.moving = false; st.phase = ''; st.gas = ''; st.tick = 0;
+      st.hasRef = false; st.drift = 0; st.moving = false; st.phase = ''; st.gas = ''; st.tick = 0; st.age = 0; st.solidT = 0;
       for (i = 0; i < GR_N; i++) gS[i] = 0;
       sampleG(1);
       draw(p);
@@ -1214,6 +1230,48 @@
       },
       notYet: 'These atoms all pull alike; nothing here says why oily things avoid water and gather together.',
       notYetAt: 39,
+      // No prediction: nothing here scales cleanly. At the default set-up the pressure reads 0.172 against 0.281 for
+      // the ideal gas, and every reading of 196 atoms wanders from run to run.
+      tasks: [
+        // Challenge: the hottest box the island's own phase word calls solid (more than 45 % crystal atoms), at the
+        // thermostat's target. Near the edge the word flickers between "solid" and "dense fluid" within one run, so one
+        // reading at a fixed moment is a draw (at ρ* 0.85 and T* 0.85: 5 of 5, then 3 of 6, then 8 of 8 runs at 10 s).
+        // A run is therefore judged on its seconds 5 to 15: it counts if the word was "solid" for 7 s or more of them.
+        // Squeezing raises the melting temperature steeply, so both sliders are needed; the default box (0.70, 0.40)
+        // is not solid at all. Sweep (the island's reset and update in steps of 1/60 s, this task's own value read at
+        // 15.1 s; 8 runs a set-up at ρ* 0.85 for T* 0.76 to 0.98 every 0.02, 5 runs at 0.78, 0.80, 0.82, 0.84 for
+        // T* 0.4 to 0.85): at 0.85 a run counted in 7, 8, 7, 5, 4, 3 of 8 at 0.76, 0.78, 0.80, 0.82, 0.84, 0.86 and
+        // never from 0.88 up. Best: 0.86. At 0.84: 5 of 5 up to 0.70, 3 of 5 at 0.75, none at 0.80. At 0.82: up to
+        // 0.50 (2 of 5 at 0.60). At 0.80: 0.40 only. Goal 0.75: above the 0.70 that Density alone gives from the
+        // default box, and within reach at 0.84 as well as 0.85. One run in eight fails even well inside (0.76).
+        { text: 'Hottest solid: Thermostat on, Density ρ* at most 0.85. A run counts if the box reads solid for 7 s or more between 5 s and 15 s. Reach T* = 0.75.',
+          hint: 'Try one temperature at two densities. Which box keeps its crystal? Runs differ a little: near the edge a set-up may count one time and not the next.',
+          at: { T: 0.7, rho: 0.85 },
+          score: { unit: 'ε/k', better: 'high', best: 0.86, goal: 0.75,
+            value: function (p) {
+              if (st.age < 15 || !p.thermo || p.rho > 0.85 || st.solidT < 7) return null;
+              return st.quench ? T_QUENCH : st.Tslide;
+            },
+            none: function (p) {
+              if (!p.thermo) return 'The thermostat is off, so the temperature is not held: this run does not count.';
+              if (p.rho > 0.85) return 'Density ρ* is above 0.85: this run does not count.';
+              return st.age >= 15 && st.solidT < 7 ? 'Between 5 s and 15 s the box read solid for less than 7 s: this run does not count.' : null;
+            } } }
+      ],
+      // Anchored at the default set-up, where the card's hill reads "Neighbours near 1.13σ" once the run has settled
+      // (the first peak of g(r), bins of 0.05σ; 1.18σ in the first seconds) and r_min = 2^(1/6)σ = 1.12σ is marked on
+      // the curve in the scene.
+      why: { q: 'At T* = 0.70 and ρ* = 0.40 neighbours sit about 1.1σ apart, a little more than one atom size σ. Why that distance?',
+        options: ['Energy is lowest there: push and pull just cancel', 'The atoms are hard balls that touch at that distance', 'The pull between two atoms is strongest at that distance'],
+        answer: 0,
+        because: [
+          'Yes. Closer in the atoms repel, further out they attract. At 1.12σ the force is zero and the energy is at its lowest, −ε.',
+          'There is no hard surface: the curve U(r) rises steeply but smoothly. σ is only where it crosses zero, and atoms can be pressed closer.',
+          'Not quite: at the bottom of the well the force is zero. The pull is strongest a little further out, where the curve is steepest.'
+        ] },
+      // No Sweep: after 4 s mean neighbours, pressure and potential energy were still moving in 4 to 8 runs of 9, and
+      // the temperature, the one row that had settled, is with the thermostat on only the slider's target read back.
+      sweep: false,
       explore: { title: 'Gas, liquid, solid' },
       level: 'Upper-division',
       law: 'U = 4ε[(σ/r)¹² − (σ/r)⁶]',
@@ -1272,6 +1330,9 @@
         g.add(mesh);
         // Colours by neighbour count: 0–1 gas, 2–5 liquid or surface, 6 in a hexagon crystal.
         [0x4f7fd6, 0x58c4f6, 0x4fd6c4, 0x6ee7b7, 0x96e89a, 0xbfe67c, 0xffb547].forEach(function (hex) { cols.push(new THREE.Color(hex)); });
+        // Gas atoms (0–1 neighbours) are also darker: under blue-yellow colour blindness the gas blue and the liquid
+        // green look the same, and lightness still tells them apart.
+        cols[0].multiplyScalar(0.55); cols[1].multiplyScalar(0.55);
 
         // Legend under the box.
         var ball = new THREE.SphereGeometry(0.13, 14, 10);
@@ -1385,6 +1446,7 @@
       update: function (dt, p) {
         if (!(dt > 0) || !mesh) return;
         var Ts = clamp(num(p.T, 0.7), 0.02, 5), thermo = !!p.thermo, i;
+        st.age += dt;
         if (Ts !== st.Tslide) { st.Tslide = Ts; st.quench = false; }       // moving the slider ends a quench
         if ((p.quench | 0) !== st.clicks) {
           st.clicks = p.quench | 0;
@@ -1420,6 +1482,7 @@
         st.pe += (S.pe / N - st.pe) * w2;
         st.nbar += (orderStats.nbar - st.nbar) * w2;
         st.xtal += (orderStats.xtal - st.xtal) * w2;
+        if (st.age >= 5 && st.age < 15 && phaseWord() === 'solid') st.solidT += dt;
         // Energy bookkeeping for the thermostat-off test. Squeezing the box does work, so the reference waits for it.
         st.moving = moved;
         if (thermo || moved) st.hasRef = false;

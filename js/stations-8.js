@@ -17,7 +17,7 @@
     controls.forEach(function (c) { o[c.key] = c.value; });
     return o;
   }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function basic(hex, opacity) {
     var o = { color: hex };
@@ -478,6 +478,43 @@
       },
       notYet: 'A new core is only half an atom; nothing here says how its electrons settle around it.',
       notYetAt: 30,
+      tasks: [
+        // No prediction: every number here is a table lookup or one evaluation of a five-term formula; nothing scales
+        // from one case by a round factor.
+        // Boundary: how far up does the line N = Z stay stable? Stepped with this island's own setup() from Z = N = 1
+        // to 40: the Decay row reads stable at Z = 1, 2, 3, 4, 6, 8, 10, 12, 14, 16 and 20 (calcium-40, measured),
+        // "double β, very slow" at 18, and β⁺ or capture at every odd Z from 5 and at every Z above 20. From Z = 28 the
+        // band of allowed neutron numbers no longer reaches N = Z. In nature too, calcium-40 is the heaviest stable
+        // nucleus with N = Z.
+        // Notes for the ways a nucleus cannot win: N ≠ Z (the default, iron-56), a stable one that is not the last
+        // (sulfur-32 sits below the gap at argon-36), one that decays.
+        { text: 'Many light stable nuclei have N = Z. Find the heaviest nucleus with N = Z whose Decay row still reads stable.',
+          hint: 'Step Protons Z and Neutrons N up together, and read the Decay row each time.',
+          done: function () { return !s.pr && s.Z === s.N && s.dec === 0 && s.Z >= 20; },
+          none: function () {
+            if (s.pr) return 'A process fixes the nucleus. Set Process to None.';
+            if (s.Z !== s.N) return lo[s.Z] > s.Z ? 'For this element Neutrons N cannot come down to N = Z. Try fewer protons.' : 'This nucleus has ' + s.Z + ' protons and ' + s.N + ' neutrons. Make the two equal.';
+            if (s.dec !== 0) return 'This one is not stable. Try the others with N = Z, lighter and heavier.';
+            return s.Z < 20 ? 'Stable, but not the heaviest. Go on up, also past one that is not stable.' : null;
+          },
+          at: { Z: 20, N: 20, proc: 'none' },
+          say: 'Calcium-40 is the last. In bigger nuclei the protons push too hard: stable ones need extra neutrons, so the ridge bends away from N = Z.' }
+      ],
+      // Anchor: the readout's measured values, 8.790 MeV for iron-56 (the default) and 7.570 MeV for uranium-238.
+      why: {
+        q: 'Iron-56 is bound by 8.79 MeV per nucleon, uranium-238 by only 7.57. Why does a big nucleus hold each piece less tightly?',
+        options: [
+          'Its many protons all repel each other, right across the nucleus',
+          'The nuclear glue only reaches the nearest neighbours',
+          'A big nucleus has more of its pieces loose at the surface'
+        ],
+        answer: 0,
+        because: [
+          'Yes. The electric push reaches across the whole nucleus, so it grows about as Z². The glue grows only with the number of pieces. In big nuclei the push gains.',
+          'True, and it is why the grip per piece stops rising. But that only levels the curve off. The fall comes from the protons\' push, which has no such limit.',
+          'The reverse: a big nucleus has a smaller share of its pieces at the surface. The surface is what makes light nuclei the weakly bound ones.'
+        ]
+      },
       explore: { start: { Z: 6, N: 6 } },
       level: 'Upper-division',
       law: 'B = [Z·m_H + N·mₙ − M]·c²',
@@ -1031,6 +1068,24 @@
       },
       notYet: 'Nothing here says why two atoms with room in their shells join up and share electrons.',
       notYetAt: 31,
+      // No tasks. Nothing runs here: every number is a table lookup. Slater's rule is a formula to plug in, and it
+      // misses the measured ionisation energies by tens of per cent, so no ratio argument holds.
+      // Anchor: the measured values on the readout and on the table's label (21.56 eV for neon, 5.14 eV for sodium),
+      // and the readout's Slater Z_eff (5.85 in 2p, 2.20 in 3s).
+      why: {
+        q: 'From neon to sodium the first ionisation energy falls from 21.56 eV to 5.14 eV. Why is sodium\'s outermost electron so much easier to remove?',
+        options: [
+          'It sits farther out, behind ten electrons that screen the nucleus',
+          'Sodium gives it up gladly, to be left with a full shell',
+          'It starts a new shell, farther from the nucleus'
+        ],
+        answer: 0,
+        because: [
+          'Yes. The third shell lies farther out, and the ten inner electrons hide most of the +11 charge: the pull felt, Z_eff, drops from 5.85 to 2.20.',
+          'Atoms want nothing, and taking it still costs 5.14 eV. It is cheap because that electron is far out and feels little of the nucleus.',
+          'Only half the reason. Sodium even has one more proton than neon. The ten inner electrons must also hide most of that charge: Z_eff falls from 5.85 to 2.20.'
+        ]
+      },
       level: 'First-year university',
       law: 'E ≈ −13.6 eV · Z_eff² / n²',
       text: 'Each element has one more proton and one more electron than the last. Electrons fill the lowest free orbital, two per box with opposite spins. When a shell is full, the next electron starts a new one, far from the nucleus and easy to remove. That repeat is the periodic table.',
@@ -1339,7 +1394,7 @@
     var prof = new Float32Array(NPF * 3), atoms = new Float32Array(NPF * 3), links = new Float32Array(8 * 3);
     var s = { R: 2.5, pR: NaN, sg: 1, vib: false, mol: '', ne: 1, v: 0, etot: 0, hold: 0, away: false, head: 0, todo: 0,
       sampR: NaN, sampSg: 0, drawnR: NaN, drawnSg: 0, F: 0, E: 0, S: 0, own: null,
-      turns: 0, rmin: 2.5, rmax: 2.5, swung: false, flew: false };      // quest: turning points and reach of this run; latches for one full swing and for flying apart
+      turns: 0, rmin: 2.5, rmax: 2.5, swung: false, flew: false, fate: 0 };      // quest: turning points and reach of this run; latches for one full swing and for flying apart
     var cloud, protonA, protonB, arrowA, arrowB, dimBar, dimL, dimR, rLab, stateLab, forceLab, otherLab, negLab, nodeDisc, nodeRing, nodeLab;
     var profLine, atomLine, markA, markB;
     var moB, moA, moGlow, moLink, moArrows, sigLab, sigsLab, moTitle, aoLabL, aoLabR;
@@ -1465,6 +1520,7 @@
       s.vib = !!p.vibrate;
       s.v = 0; s.hold = 0; s.away = false;
       s.turns = 0; s.rmin = s.rmax = s.R;
+      s.fate = 0;                                          // task: what this release has shown. 0 not yet, 1 left the map, 2 came back
       s.etot = energy(s.R, s.sg);
     }
 
@@ -1489,6 +1545,12 @@
       s.sampR = s.R; s.sampSg = s.sg;
       s.todo = NP;
     }
+
+    // Task: a release at rest from R stays on the map when its energy lies below the bonding curve's value where a
+    // run is called "flown apart" (just past 8 a₀); the nuclei then turn back before that edge.
+    var E_EDGE = energy(RHI + 0.05, 1);
+    function staysFrom(R) { return energy(R, 1) < E_EDGE; }
+    function startR(p) { return clamp(Number(p && p.R) || 2.5, RLO, RHI); }
 
     var dataRows = null;
     var HILLN = 120, hillCurve = [], hillSg = 0;
@@ -1515,6 +1577,45 @@
       },
       notYet: 'Two atoms always sit on a line; nothing here says why bigger molecules come out bent, flat or pyramid-shaped.',
       notYetAt: 32,
+      tasks: [
+        // No prediction: the curve is a closed formula with no part that scales by a round factor, and the far turning
+        // point of a swing can be read off the graph, where the white line meets the curve.
+        // Boundary: squeeze the bond and let go. Released at rest on the bonding curve, the nuclei come back only if
+        // they start with less energy than the curve has at the edge of the map. Run with this island's own reset and
+        // update from every slider step, 0.60 to 2.60 a₀: from 1.50 a₀ and closer they pass 8 a₀ ("flown apart", within
+        // 3.9 s); from 1.55 a₀ they turn at 6.78 a₀ and are back after 9.9 s; farther out the swings get smaller.
+        // The readout's bond energy is +0.14 eV at 1.50 a₀ and −0.13 eV at 1.55 a₀ (−0.05 eV at 8 a₀): the edge of the
+        // map and the true zero of the curve give the same slider step.
+        { text: 'Bonding σ, with "Let the nuclei move" ticked: the protons start at rest. Find the closest starting distance from which they still swing back.',
+          hint: 'Start near 2 a₀ and step closer. Watch the white line on the graph: the protons turn back where it meets the curve.',
+          // The notes speak only of what this release has shown (s.fate): nothing is said while the protons are on their way.
+          done: function (p) { var R = startR(p); return s.vib && s.sg > 0 && s.fate === 2 && staysFrom(R) && !staysFrom(R - 0.05); },
+          none: function (p) {
+            var R = startR(p);
+            if (s.sg < 0) return 'On the antibonding curve the protons always fly apart. Set Orbital to Bonding σ.';
+            if (!s.vib) return 'Tick "Let the nuclei move" to let go of the protons.';
+            if (s.fate === 1) return 'From ' + PW.fmt(R, 2) + ' a₀ the protons left the map. Start a little farther out.';
+            return s.fate === 2 && staysFrom(R - 0.05) ? 'From ' + PW.fmt(R, 2) + ' a₀ they swung back. A closer start may still do.' : null;
+          },
+          at: { R: 1.55, state: 'bond', vibrate: true },
+          say: 'One step closer and the curve stands above zero: the squeezed protons then start with more energy than a free atom and a far proton. Nothing calls them back.' }
+      ],
+      // Anchor: R = 3 a₀, where the readout's force row reads 1.56 nN attracting (bonding) and 9.80 nN repelling
+      // (antibonding). Both controls and that row show in Explore.
+      why: {
+        q: 'At 3 a₀, with the bonding cloud the protons attract with 1.56 nN; with the antibonding cloud they repel with 9.80 nN. Why does one cloud pile up between them and the other leave a gap?',
+        options: [
+          'The antibonding electron spins the opposite way',
+          'The two atoms\' waves add in the middle, or cancel there',
+          'A negative cloud between two protons pulls on both'
+        ],
+        answer: 1,
+        because: [
+          'Spin plays no part: it is one electron, in either state. The blue and coral halves show the sign of its wave, not its spin.',
+          'Yes. Each proton offers the electron the same wave. With equal signs the two add between the protons; with opposite signs they cancel on the middle plane, the node.',
+          'True, and that is why the piled-up cloud binds. But it does not say why one state puts charge there and the other has none.'
+        ]
+      },
       explore: { start: { R: 3.6 } },
       level: 'Upper-division',
       law: 'E± = −½ + 1/R − (J ± K)/(1 ± S)',
@@ -1666,7 +1767,7 @@
         if (p.R !== s.pR || sg !== s.sg || !!p.vibrate !== s.vib) restart(p);
         if (p.mol !== s.mol) { setMolecule(p.mol); s.drawnR = NaN; }
         if (s.vib && dt > 0) {
-          if (s.hold > 0) { s.hold -= dt; if (s.hold <= 0) restart(p); }
+          if (s.hold > 0) { s.hold -= dt; if (s.hold <= 0) { restart(p); s.fate = 1; } }      // the replay of a flight keeps its verdict
           else {
             var v0 = s.v;
             step(dt);
@@ -1676,6 +1777,7 @@
             if (v0 * s.v < 0) s.turns++;
             if (s.sg > 0 && !s.away && s.turns >= 2 && s.rmax - s.rmin > 0.4) s.swung = true;
             if (s.sg < 0 && s.away) s.flew = true;
+            if (s.away) s.fate = 1; else if (s.sg > 0 && s.turns >= 2 && !s.fate) s.fate = 2;
           }
         }
         if (s.R !== s.drawnR || s.sg !== s.drawnSg) layout();

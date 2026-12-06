@@ -22,7 +22,7 @@
     controls.forEach(function (c) { o[c.key] = c.type === 'button' ? 0 : c.value; });
     return o;
   }
-  function css(hex) { return PW.css(hex); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function at(parent, obj, x, y, z) { obj.position.set(x, y, z); parent.add(obj); return obj; }
   function text(parent, str, x, y, z, h, color) {
@@ -91,8 +91,15 @@
     ctx.save();
     ctx.font = FONT; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     for (var i = 0; i < items.length; i++) {
-      ctx.fillStyle = items[i][0];
-      ctx.fillRect(x, y + i * 13 - 1, 10, 3);
+      if (items[i][2]) {
+        // A dash array as third item: the swatch is dashed like its line, so the key does not rest on hue alone.
+        ctx.strokeStyle = items[i][0]; ctx.lineWidth = 2; ctx.setLineDash(items[i][2]);
+        ctx.beginPath(); ctx.moveTo(x, y + i * 13); ctx.lineTo(x + 11, y + i * 13); ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = items[i][0];
+        ctx.fillRect(x, y + i * 13 - 1, 10, 3);
+      }
       ctx.fillStyle = TXT;
       ctx.fillText(items[i][1], x + 14, y + i * 13);
     }
@@ -398,6 +405,13 @@
       drawHerd(0, true);
       labels(0);
     }
+    // The generation at which the "without chance" share first reaches one half: the same two maps the white bar
+    // follows, iterated from the starting share. null where it never gets there (a harmful A, or mutation's balance).
+    function halfGen(p, sel, mu) {
+      for (var t = 0; t < 20000; t++) { if (p >= 0.5) return t; p = expectedNext(p, sel, mu); }
+      return null;
+    }
+    var HALF0 = halfGen(10 / 200, 0.02, 0);      // the anchor: the default set-up, 10 of 200 with s = 0.02
 
     PW.addStation({
       n: 48,
@@ -421,6 +435,48 @@
       },
       notYet: 'Here mutation only swaps one kind for the other. What if copying were so sloppy that no message could survive?',
       notYetAt: 50,
+      // No reading of this island is a result 4 s (40 generations) into a run: the counts, the mean share, the
+      // generation and the mixed pairs are all still moving, a small herd's batch has already started again, and
+      // N·s is the two sliders multiplied, not a measurement.
+      sweep: false,
+      tasks: [
+        // Anchor and scale. Without chance the odds p/(1 − p) are multiplied by 1 + s each generation, so the number
+        // of generations to a given share goes as 1/ln(1 + s) and has no N in it. Anchor: the default set-up, where the
+        // "without chance" number on the readout passes 0.5 at generation 149. Set-ups: twice the advantage (76),
+        // ten times the herd at the same starting share (149 again), four times the advantage (39).
+        { text: 'With s = 0.02, from a starting share of 0.05, the "without chance" share reaches 0.5 at generation 149. Change one thing, as below: at which generation now?',
+          hint: 'Without chance, the odds of A against a are multiplied by 1 + s every generation. Ask what the change does to the number of generations needed.',
+          guess: { unit: 'generations', tol: 0.1,
+            value: function () { return halfGen(s.c0 / s.N, s.sel, s.mu); },
+            // Each set-up carries all four sliders, so the lock-in puts mutation and the starting share where the
+            // anchor has them; `from` keeps them out of the "Predict for this set-up" line. The herd slider counts
+            // powers of ten (3.30 is N = 1,995, with 100 of A at the start), so that set-up is said in words.
+            from: { N: 2.3, s: 0.02, mu: -5, p0: 0.05 },
+            then: [{ N: 2.3, s: 0.04, mu: -5, p0: 0.05 },
+              { N: 3.3, s: 0.02, mu: -5, p0: 0.05, label: 'A herd ten times as big (N about 2,000), same starting share' },
+              { N: 2.3, s: 0.08, mu: -5, p0: 0.05 }],
+            how: 'The odds must grow 19-fold, by a factor 1 + s each generation. Twice the advantage: about half of 149. Four times: a quarter. Herd size plays no part.',
+            wrong: [
+              // The time in step with the herd, as the time for chance alone is (N generations).
+              { value: function () { return s.N !== 200 ? HALF0 * s.N / 200 : null; },
+                say: 'That scales the time with the herd. Chance works on that clock; the rule without chance has no N in it.' },
+              { value: function () { return s.sel !== 0.02 ? HALF0 : null; },
+                say: 'That is the number at s = 0.02 again. A bigger advantage multiplies the odds by more each generation.' }
+            ] } }
+      ],
+      // Anchored at the default set-up: the readout says 33.0 % (Kimura) for 10 of 200 with s = 0.02. With s = 0 the
+      // same formula gives the starting share, 5 %. One generation's draw of 200 at a share of 0.05 has a spread of
+      // √(200 × 0.05 × 0.95) = 3.1 animals; selection moves the expected count by 200 × (p′ − p) = 0.19.
+      // One new mutant among 5,000 at s = 0.02: 3.9 % (the readout at N = 10³·⁷ with the starting share at the far left).
+      why: { q: 'With N = 200 and s = 0.02, amber starts as 10 of 200 and is expected to take over in only 33 % of the herds. Why does the better kind lose so often?',
+        options: ['Only 10 carry it: a few unlucky draws can end it', 'A 2 % advantage is too small to shift the odds', 'A herd of 200 is small, and luck rules small herds'],
+        answer: 0,
+        because: [
+          'Yes. With 10 amber, chance moves the count by about 3 each generation and the advantage adds 0.2. Once amber is common, the advantage wins.',
+          'It does shift them. With no advantage amber would take over in 5 % of the herds, its starting share. The 2 % lifts that to 33 %.',
+          'Only half the reason. In a herd of 5,000 one new amber mutant still dies out 96 times in 100. What counts is how few carry it.'
+        ],
+        explore: false },
       explore: { start: { N: 2, s: 0.05 },
         text: 'Each creature is amber or sky, and amber breeds a little better. Chance still decides who gets to breed. The wall shows 24 herds that started alike: in some amber takes over, in others it dies out. Then a new batch starts.' },
       level: 'Upper-division',
@@ -837,7 +893,7 @@
     var s = { model: '', r: 1, K: 150, b1: 3, noise: false, kick: 0, t: 0, T: 0, x: 1, y: 1, z: 1, ext: '', extT: 0,
       V0: 0, dV: 0, period: NaN, lastPeak: -1, prevD: 0, prevY: 0, armed: false, runMin: Infinity, runMax: 0, cycMin: NaN, cycMax: NaN, low: Infinity,
       trN: 0, trSkip: 0, zN: 0, zSkip: 0, lmN: 0, smN: 0, gN: 0, gH: 0, scT: 0, scReady: false, scPrevY: 0, scSkip: 0, zlo: Infinity, zhi: -Infinity,
-      zr0: 7, zr1: 11, xr: 100, yr: 100, st3: false, food: 1, lab: 0,
+      zr0: 7, zr1: 11, xr: 100, yr: 100, st3: false, food: 1, lab: 0, kicks: 0,     // kicks: halvings since this run started
       lbSum: 0, lbT: 0, lamLast: 0, runSum: 0, runT: 0, runN: 0,         // Lyapunov blocks: start of the open block, the current streak
       qY0: NaN, qMax: 0, qMin: 0, qFell: false, qBoom: false, q1: false, q2: false };  // quest: the hunters after a halving; what has been seen
     var built = false;
@@ -924,7 +980,7 @@
       } else {
         q[0] = Math.log(fp2.x * 1.6); q[1] = Math.log(fp2.y * 0.7); q[2] = 0;
       }
-      s.T = 0; s.ext = ''; s.low = Infinity;
+      s.T = 0; s.ext = ''; s.low = Infinity; s.kicks = 0;
       s.trN = 0; s.trSkip = 0; s.zN = 0; s.zSkip = 0; s.lmN = 0;
       var keep = s.noise;
       s.noise = false; measure(); s.noise = keep;
@@ -942,6 +998,7 @@
       else if (q[0] > -20) q[0] -= Math.LN2;              // below a billionth of an animal there is nothing left to halve
       measure();
       rebase();
+      s.kicks++;
       s.qY0 = s.y; s.qMax = s.y; s.qFell = false; s.qBoom = false;
     }
     // The quest. After a halving: the predators must fall by 15 % from their highest number, then climb 15 % off the bottom.
@@ -1165,6 +1222,10 @@
       return 'no: the smooth equations never reach zero (lowest prey so far ' + (isHP() ? sci(s.low, 1) : few(s.low)) + ')';
     }
 
+    // The prey's last full swing, peak to trough, once one halving (and only one) has been made in this run of the
+    // smooth Lotka–Volterra model; null until two peaks have passed since the halving.
+    function halvedSwing() { return s.model === 'lv' && !s.noise && s.kicks === 1 && s.cycMin === s.cycMin ? s.cycMax - s.cycMin : null; }
+
     PW.addStation({
       n: 49,
       title: 'Ecosystems',
@@ -1186,6 +1247,44 @@
         after: 1
       },
       notYet: 'Real food webs link thousands of kinds, yet many are steadier than this pair. Why that is still puzzles ecologists.',
+      tasks: [
+        // A halving moves a Lotka–Volterra run to another loop for good; which loop depends on when it comes. The
+        // default run (r = 1) takes the prey from 17.3 to 77.1. Halved at their peak (77 → 38.5, with the predators at
+        // their balance number) the run lands beside the balance point of 40 prey; halved in the trough the loop grows
+        // to a swing of 102. r moves the peak: near r = 1.2 it is 80, and half of that is the balance.
+        // At r = 1 the best press gives 2.9 and the worst 102.
+        // A score: the engine counts an attempt started by the button once the number has gone (the halving clears
+        // it) and come back, two prey peaks later. One halving per run: with several, a run can be walked to the
+        // balance point step by step and the timing no longer matters. Goal 25: at r = 1 the press must fall within
+        // about 0.27 s of the prey's peak (frames 17 to 49 of the run, and again each cycle of 5.1 s); a press on the
+        // run's first frame gives 46 at r = 1 and never less than 29.1 (r = 0.3). A slow loop (small r) is easier to
+        // time but cannot get below 12. Best: every frame over 2.3 periods at each r from 0.3 to 2 in steps of 0.05
+        // (about 30,000 runs of the same RK4 steps): 0.04 at r = 1.25, where the peak is 80 prey, twice the balance.
+        // No prediction on this island: the period law 2π/√(r·m) is clean (measured 10.25 against 9.93 at r = 1), but r is
+        // the only rate on a slider and only one round step fits it (0.5 to 2).
+        { text: 'In Lotka–Volterra with r = 1 the prey swing between about 17 and 77. Halve the prey once, at a moment that leaves their next full swing narrower than 25 prey.',
+          hint: 'A halving puts the run on another loop for good. Where on the loop does half the prey come closest to the balance number, 40? Prey growth rate r moves the loop too.',
+          at: { model: 'lv', r: 1, noise: false },
+          say: 'Halved near their peak, the prey land close to their balance number, 40, and the loop shrinks for good. Nothing in this model pulls a run back to its old loop.',
+          score: { unit: 'prey', better: 'low', best: 0.04, goal: 25,
+            value: halvedSwing,
+            none: function () {
+              return s.model !== 'lv' ? 'This one is for the Lotka–Volterra model: in the other two the swings change on their own.'
+                : s.noise ? 'Chance moves the loop on its own. Switch off Count individual animals for this one.'
+                : s.kicks > 1 ? 'Only one halving per run counts. Press Restart, then halve once.' : null;
+            } } }
+      ],
+      // The balance point row reads 66.7 prey and 46.3 predators at K = 150 (eigenvalues −0.111 ± 0.348i: the swings
+      // die away) and 66.7 prey and 69.4 predators at K = 400 (unstable: K is above 233). h = 0.5, so a predator eats
+      // at most 1/h = 2 prey per time unit (Theory).
+      why: { q: 'With limits, the swings die away when the land can feed 150 prey and grow when it can feed 400. Why does richer land make the pair less steady?',
+        options: ['More food means more prey, and bigger herds swing more', 'Prey far below their limit boom faster than full hunters can eat', 'Hunters breed late, so they always overshoot the prey'],
+        answer: 1,
+        because: [
+          'It is not more prey: the balance stays at 66.7 prey however rich the land. The extra food ends up as hunters, 69.4 where there were 46.3.',
+          'Yes. At 66.7 of a possible 400 the prey hardly feel their limit, and a hunter eats 2 prey per time unit at most. A small boom runs away.',
+          'Only half the reason. The hunters lag just as much on the poorer land, and there the swings die away. A lag needs an unchecked boom to feed on.'
+        ] },
       level: 'Upper-division',
       law: 'x′ = rx − axy,  y′ = eaxy − my',
       text: 'Predators eat prey, the prey run short, the predators starve, the prey recover. Pick a model and watch the meadow and the floating phase portrait. With limits on food the cycle dies away or grows. With three levels it turns chaotic. Count single animals, and a deep dip can end in extinction.',
@@ -1384,13 +1483,28 @@
             var xmax = niceCeil(mx * 1.05), ymax = niceCeil(my * 1.05);
             ax = PW.axes(ctx, w, h, { xmin: 0, xmax: xmax, ymin: 0, ymax: ymax, xLabel: 'prey', yLabel: 'predators', xTicks: 4, yTicks: 4 });
             for (i = 0; i < NC; i++) { nx[i] = xmax * i / (NC - 1); ny[i] = preyNull(nx[i], s.r, Kv, hT); }
-            PW.plotLine(ctx, ax, nx, ny, css(C.mint), 1.5);
+            // The prey's steady line dashed: its mint merges with the sky of the run under blue-yellow colour blindness.
+            // Drawn here because PW.plotLine clears the dash before it strokes.
+            ctx.save();
+            ctx.beginPath(); ctx.rect(ax.x0, ax.y0, ax.x1 - ax.x0, ax.y1 - ax.y0); ctx.clip();
+            ctx.beginPath();
+            var penN = false;
+            for (i = 0; i < NC; i++) {
+              var qx = ax.X(nx[i]), qy = ax.Y(ny[i]);
+              if (!isFinite(qx) || !isFinite(qy)) { penN = false; continue; }
+              qy = Math.max(-20000, Math.min(20000, qy));
+              if (penN) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy);
+              penN = true;
+            }
+            ctx.setLineDash([5, 3]); ctx.strokeStyle = css(C.mint); ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.restore();
             seg(ctx, ax.X(fp2.x), ax.y0, ax.X(fp2.x), ax.y1, css(C.coral), 1.5);
             if (n > 1) PW.plotLine(ctx, ax, trX.subarray(0, n), trY.subarray(0, n), css(C.sky), 1.4);
             dot(ctx, ax.X(fp2.x), ax.Y(fp2.y), 4, css(C.amber), !(fp2.re < 0));
             dot(ctx, clamp(ax.X(s.x), ax.x0, ax.x1), clamp(ax.Y(s.y), ax.y0, ax.y1), 3.2, css(C.white));
             legend(ctx, ax.x1 - 128, ax.y0 + 10, [
-              [css(C.mint), 'prey steady on this line'],
+              [css(C.mint), 'prey steady on this line', [5, 3]],
               [css(C.coral), 'predators steady'],
               [css(C.sky), 'the run so far']
             ]);
@@ -1985,6 +2099,53 @@
         after: 1
       },
       notYet: 'A copier must be long to copy well, but must copy well to stay long. How early life escaped that trap is still debated.',
+      // Rows that are results in the open pool: the threshold (2) and the information held (4). The mean number of
+      // errors (1) is still on its way to balance 24 generations into a run.
+      // In the hypercycle modes the three sliders do nothing, so no row is a result against them: no sweep there.
+      sweep: { rows: function (p) { return p.hyper || p.cells ? [] : [2, 4]; } },
+      tasks: [
+        // 1. Anchor and scale: the longest sequence this copying can hold, ln σ / μ, as the readout row gives it
+        // (161 at the defaults). Ten times the error rate (16), a tenth of it (1,609), five times it (32).
+        { text: 'At μ = 0.01 and σ = 5 the longest sequence this copying can hold is about 161 positions. Change only the error rate, as below: how long now?',
+          hint: 'A sequence holds while μ × L stays below ln σ. How many times 0.01 is the new error rate?',
+          guess: { unit: 'positions', tol: 0.1,
+            value: function () { return s.mode === 'quasi' ? maxLength(s.mu, s.sigma) : null; },
+            // The slider counts powers of ten, so each set-up is said with its error rate. The set-ups switch the
+            // hypercycle and the compartments off themselves: the number is the open pool's.
+            then: [{ mu: -1, sigma: 5, hyper: false, cells: false, label: 'Error rate μ = 0.1' },
+              { mu: -3, sigma: 5, hyper: false, cells: false, label: 'Error rate μ = 0.001' },
+              { mu: -1.3, sigma: 5, hyper: false, cells: false, label: 'Error rate μ = 0.05' }],
+            how: 'The longest length goes as 1 over the error rate: ln σ / μ. Ten times the errors: a tenth of 161, about 16. A tenth of the errors: 1,610. Five times: 32.',
+            wrong: [
+              // The length in step with the error rate, where the law has one over it: 161 × μ/0.01.
+              { value: function () { var a = maxLength(0.01, 5); return s.mode === 'quasi' ? a * a / maxLength(s.mu, s.sigma) : null; },
+                say: 'That goes the wrong way round. Sloppier copying holds a shorter message, more careful copying a longer one.' }
+            ] } },
+        // 2. Boundary, with the old model's own number (s.gOld, a share of 1) and the theory share of the readout row.
+        // At L = 40 and σ = 5 on the slider's grid: 10⁻²·⁷ gives 90.4 %, 10⁻²·⁶⁵ gives 89.3 %.
+        { text: 'With L = 40 and σ = 5, find the highest error rate that keeps the master\'s theory share within a tenth of perfect copying, the old model.',
+          hint: 'With perfect copying the master holds the whole pool. The first row of the readout gives the theory share at your error rate.',
+          done: function () {
+            return s.mode === 'quasi' && s.L === 40 && s.sigma === 5 && s.theory >= 0.9 * s.gOld &&
+              masterShare(Math.min(0.2, s.mu * Math.pow(10, 0.05)), s.L, s.sigma) < 0.9 * s.gOld;
+          },
+          none: function () {
+            return s.mode !== 'quasi' ? 'This is about the open pool of strands: switch the hypercycle and the compartments off.'
+              : s.L !== 40 || s.sigma !== 5 ? 'Set Sequence length L to 40 and σ to 5: the task is about that message.' : null;
+          },
+          at: { mu: -2.7, L: 40, sigma: 5, hyper: false, cells: false },
+          say: 'Here a copy has 40 × 0.002 = 0.08 errors on average. Perfect copying is a fair model only while μ × L is far below 1.' }
+      ],
+      // The threshold row reads 0.0402 (exact 0.0394) at L = 40 and σ = 5. There q^L = 1/σ: one copy in five is exact.
+      why: { q: 'At L = 40 and σ = 5 the master is lost once μ passes about 0.04. Why is it lost at that point?',
+        options: ['From there on, every copy carries at least one error', 'Errors pile up over the generations until nothing is left', 'Its exact copies, made 5 times as fast, no longer outpace rivals'],
+        answer: 2,
+        because: [
+          'Not so: at μ = 0.04 about one copy in five is still exact. Exact copies are still made; they are just too few.',
+          'Only half the reason. Errors pile up below the limit too, and there the master outgrows them for ever. Piling up alone sets no limit.',
+          'Yes. One copy in five is exact there, and the master is copied 5 times as fast: 5 × 1/5 = 1. It only just replaces itself, so it cannot stay ahead.'
+        ],
+        explore: false },
       level: 'Graduate',
       law: 'σ·(1 − μ)^L > 1  ⇒  L < ln σ / μ',
       text: 'Each strand is a molecule that gets copied. Mint strands carry the master sequence, which is copied fastest; every copying error shades a strand towards coral. Raise the error rate and the master share falls. Past a sharp threshold the message melts into noise. In this model, that caps a genome\'s length.',
@@ -2197,6 +2358,20 @@
             ax = PW.axes(ctx, w, h, { xmin: 0, xmax: xmax, ymin: 0, ymax: 1, xLabel: 'copying rounds', yLabel: 'share of the molecules', xTicks: 4, yTicks: 4 });
             if (cellsOn) PW.plotLine(ctx, ax, xs, hH, css(C.white), 1.3);
             for (t = 0; t < 4; t++) PW.plotLine(ctx, ax, xs, hS[t], css(TYPE_HEX[t]), t === 3 ? 2.4 : 1.6);
+            // Each member's number at its newest end: members 1 and 3 share a colour under red-green colour blindness.
+            if (n > 1) {
+              var tagY = [], ty, tk, near;
+              for (t = 0; t < 3; t++) {
+                ty = ax.Y(hS[t][n - 1]);
+                for (tk = 0; tk < 4; tk++) {                // clear the numbers already placed, 10 px at a time
+                  near = tagY.some(function (u) { return Math.abs(u - ty) < 10; });
+                  if (!near) break;
+                  ty -= 10;
+                }
+                tagY.push(ty);
+                note(ctx, String(t + 1), Math.min(ax.X(xs[n - 1]), ax.x1 - 10) + 3, ty, css(TYPE_HEX[t]), 'left');
+              }
+            }
             if (!cellsOn && s.broken) {
               seg(ctx, ax.X(s.broken), ax.y0, ax.X(s.broken), ax.y1, css(C.coral), 1, [4, 3]);
               note(ctx, 'the cycle breaks', ax.X(s.broken) - 4, ax.y1 - 10, css(C.coral), 'right');
@@ -2280,7 +2455,7 @@
         tryIt: [
           'Leave the defaults (μ = 0.01, L = 40, σ = 5). Expected: the master settles at about 59 % of the pool, as the theory says, with 0.6 errors per molecule on average. The threshold is at μ ≈ 0.040 and the longest sequence this copying could hold is about 160 positions.',
           'Step μ up to 10⁻¹·⁶ (0.025), then to 10⁻¹·³ (0.050), then go back to 10⁻². Expected: at 0.025 the master drops to about 20 % and the white ring follows the curve down. At 0.050, past the threshold, the master is gone within seconds, the mean number of errors climbs to L/2 = 20 and the bars in the right-hand plot move onto the coral noise curve. Back at 10⁻² the master does not return until you press Restart to seed it again.',
-          'Set μ to 10⁻¹·⁷ (0.020), so that ln σ / μ = 81 positions. Try L = 60, then L = 85. Expected: with L = 60 the master holds about 12 % of the pool. With L = 85 it cannot be held: its share dwindles to nothing within about ten seconds. Long messages need accurate copying.',
+          'Set μ to 10⁻¹·⁷ (0.020). Try L = 60, then L = 85. Expected: this copying can hold about ln σ / μ = 81 positions. With L = 60 the master holds about 12 % of the pool. With L = 85 it cannot be held: its share dwindles to nothing within about ten seconds. Long messages need accurate copying.',
           'Switch on Hypercycle and wait until copying stops. Then switch on compartments. Expected: in the open pool the three members share the molecules until a coral parasite appears and takes over. A member dies out and copying stops, most often between round 150 and round 550 (15 to 55 seconds). In compartments about 40 of the 60 cells keep a whole cycle, parasites stay near 7 % of the molecules, and it runs on for as long as you watch.'
         ],
         facts: [

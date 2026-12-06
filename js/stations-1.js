@@ -52,13 +52,32 @@
   }
 
   // Graph helpers on top of PW.axes / PW.plotLine.
+  // A dashed series. PW.plotLine clears the dash before it strokes, so the path is drawn here, the same way:
+  // clipped to the frame, broken at non-finite points.
   function dashed(ctx, ax, xs, ys, color, width, dash) {
+    var n = Math.min(xs.length, ys.length), pen = false, i, px, py;
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(ax.x0, ax.y0, ax.x1 - ax.x0, ax.y1 - ax.y0);
+    ctx.clip();
+    ctx.beginPath();
+    for (i = 0; i < n; i++) {
+      px = ax.X(xs[i]); py = ax.Y(ys[i]);
+      if (!isFinite(px) || !isFinite(py)) { pen = false; continue; }
+      px = Math.max(-20000, Math.min(20000, px)); py = Math.max(-20000, Math.min(20000, py));
+      if (pen) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      pen = true;
+    }
     if (ctx.setLineDash) ctx.setLineDash(dash || [5, 4]);
-    PW.plotLine(ctx, ax, xs, ys, color, width);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width > 0 ? width : 1.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
     ctx.restore();
   }
 
+  // rows: [color, text, mark]. mark (optional) shows the series' own shape, so the key does not rest on hue alone:
+  // 'dot' for a marker, or a dash array for a dashed line; without it a short solid bar.
   function legend(ctx, ax, rows) {
     var left = Math.min(ax.x0, ax.x1) + 8, top = Math.min(ax.y0, ax.y1) + 11;
     ctx.save();
@@ -66,8 +85,19 @@
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     for (var i = 0; i < rows.length; i++) {
-      ctx.fillStyle = rows[i][0];
-      ctx.fillRect(left, top + 14 * i - 1, 12, 3);
+      var y = top + 14 * i, mark = rows[i][2];
+      if (mark === 'dot') {
+        ctx.fillStyle = rows[i][0];
+        ctx.beginPath(); ctx.arc(left + 6, y, 4, 0, Math.PI * 2); ctx.fill();
+      } else if (mark) {
+        ctx.strokeStyle = rows[i][0]; ctx.lineWidth = 2;
+        if (ctx.setLineDash) ctx.setLineDash(mark);
+        ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + 14, y); ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = rows[i][0];
+        ctx.fillRect(left, top + 14 * i - 1, 12, 3);
+      }
       ctx.fillStyle = TEXT;
       ctx.fillText(rows[i][1], left + 17, top + 14 * i);
     }
@@ -102,7 +132,19 @@
     var s = { t: 0, xf: 0, xn: 0, vf: 0, vn: 0, v0: 0, next: 0, hnext: 0, nf: 0, nn: 0, done: false, hold: 0, tag: 1 };
     // For the quest: who won the last finished race, and the steady speed it was run at.
     // It outlives the automatic re-runs and is cleared only when the island is reset.
-    var latch = { win: '', vs: 0 };
+    // For the challenge: `gap` is how far the losing cart was from the end when the winner got there, m (null until
+    // a run has ended since the last reset of the island).
+    var latch = { win: '', vs: 0, gap: null };
+
+    // For the prediction: how far along the track the speeding cart draws level with the steady one, m, from the
+    // closed forms the carts are moved by (x = v·t and x = v₀·t + ½·a·t², equal at t = 2·(v − v₀)/a). Null when it
+    // never trails, or when a cart reaches the end first. A run of the island gives the same place: 8.000 m at
+    // 2 m/s against 1.0 m/s² from rest.
+    function level(p) {
+      if (!(p.speed > p.v0)) return null;
+      var x = p.speed * 2 * (p.speed - p.v0) / p.accel;
+      return x <= LEN ? x : null;
+    }
 
     function sample() {
       if (hn >= HN) return;
@@ -167,6 +209,54 @@
       },
       notYet: 'The near cart just speeds up by itself here. What actually makes something gain speed?',
       notYetAt: 2,
+      // Every readout row is a moment of a race still being run (a clock, a place, a speed, a growing area): none is a result.
+      sweep: false,
+      tasks: [
+        // Anchor and scale. The carts are level when v·t = ½·a·t²: after t = 2v/a, at x = 2v²/a. The anchor (2 m/s,
+        // 1.0 m/s², from rest) gives 8 m. Each set-up changes one part by a round factor: half the steady speed (a
+        // quarter, 2 m), twice the speeding-up (a half, 4 m), three quarters of the steady speed (nine sixteenths, 4.5 m).
+        // The meeting place is on no readout row; the graph shows it only once the set-up is applied, after lock-in.
+        { text: 'At Steady speed 2 m/s, Speeding up 1.0 m/s² and Start speed 0, the speeding cart draws level 8 m along. Change one thing, as below: how far along now?',
+          hint: 'They are level when both have covered the same distance in the same time. Ask what the change does to that time, then to the distance.',
+          guess: { unit: 'm', tol: 0.1,
+                   from: { speed: 2, accel: 1, v0: 0 },
+                   value: function (p) { return level(p); },
+                   then: [
+                     { speed: 1, accel: 1, v0: 0 },
+                     { speed: 2, accel: 2, v0: 0 },
+                     { speed: 1.5, accel: 1, v0: 0 }
+                   ],
+                   how: 'They draw level after 2v/a seconds, at x = 2v²/a. Half the steady speed: half the time at half the pace, a quarter of 8 m. Twice the speeding-up: half.',
+                   wrong: [
+                     // The distance in step with the steady speed: v/(2 m/s) where the law has its square.
+                     { value: function (p) { var x = level(p); return p.speed === 2 || x === null ? null : x * 2 / p.speed; },
+                       say: 'That is the straight-line rule: the distance in step with the speed. The time to draw level shrinks with the speed too, so the distance goes as the speed squared.' },
+                     // The speeding-up counted twice: (1/a)² where the law has 1/a.
+                     { value: function (p) { var x = level(p); return p.accel === 1 || x === null ? null : x / p.accel; },
+                       say: 'That counts the speeding-up twice. It counts once: twice the speeding-up, half the time to draw level, half the distance.' }
+                   ] } },
+        // Challenge. Swept with this island's own update: every level-2 slider step (31 steady speeds × 26
+        // speeding-ups × 21 start speeds = 16 926 races). The losing cart is within 10 cm in 171 of them, within 5 cm in
+        // 79, and six are dead heats (0 cm: 2.5 m/s against 1.0 m/s² from 0.3 m/s is one). The defaults give 244 cm; the
+        // best with one slider moved is 26 cm (Steady speed 2.6), so the goal needs two.
+        { text: 'Photo finish: when the first cart reaches the end, the other must be within 10 cm of it.',
+          score: { unit: 'cm', better: 'low', best: 0, goal: 10,
+                   value: function () { return latch.gap === null ? null : latch.gap * 100; } } }
+      ],
+      why: {
+        q: 'At 2 m/s against 1.2 m/s² from rest, the carts move equally fast at 1.67 s. Yet the speeding cart only draws level at 3.33 s. Why so late?',
+        options: [
+          'It speeds up weakly at first and strongly later',
+          'It was the slower cart at first, so it fell behind',
+          'The gap grew for 1.67 s and takes as long to close'
+        ],
+        answer: 2,
+        because: [
+          'Not so: it gains 1.2 m/s every second, from the first second to the last. It is late because it first fell behind.',
+          'Only half the reason: that says why it trails at 1.67 s. Closing the gap then takes as long as opening it did.',
+          'Yes. Until 1.67 s it is the slower cart and the gap grows, to 1.67 m. After that it is the faster one by just as much, second for second.'
+        ]
+      },
       level: 'School',
       law: 'x = v₀·t + ½·a·t²',
       text: 'The far cart keeps one speed, so its posts land the same distance apart. The near cart gains speed each second, so its gaps grow. Both drop a post every half second. Give the near cart a start speed and watch the graph: a straight line against a parabola.',
@@ -271,7 +361,7 @@
         this.anchors = { cartSteady: far, cartSpeeding: near, stop: stops[1] };   // voyage: what travels on
         this.voyageStands = stands;                                              // floor rulers and start line
       },
-      reset: function (p) { latch.win = ''; latch.vs = 0; reset(p); },
+      reset: function (p) { latch.win = ''; latch.vs = 0; latch.gap = null; reset(p); },
       update: function (dt, p) {
         if (p.v0 !== s.v0) reset(p);
         if (s.done) {
@@ -315,6 +405,7 @@
           s.done = true; s.hold = 0;
           latch.win = s.xn < LEN ? 'steady' : s.xf < LEN ? 'speeding' : 'tie';
           latch.vs = p.speed;
+          latch.gap = LEN - Math.min(s.xf, s.xn);
           if (hn > 0 && ht[hn - 1] < s.t) sample();
           s.tag = 1;
         }
@@ -461,6 +552,13 @@
 
     function size(m) { return 0.5 + 0.09 * m; }
 
+    // For the prediction: the acceleration a block at rest starts with, m/s² up the slope, by the rule update()
+    // applies (0 while friction holds it). A run gives the same number: −2.4334 m/s² at 20°, μ 0.10, no push.
+    function fromRest(p) {
+      var th = p.tilt * DEG, N = p.mass * G * Math.cos(th), D = p.push - p.mass * G * Math.sin(th), fmax = p.mu * N;
+      return Math.abs(D) <= fmax ? 0 : (D - (D > 0 ? 1 : -1) * fmax) / p.mass;
+    }
+
     function sample() {
       if (hn === HN) {
         ht.copyWithin(0, 1); hv.copyWithin(0, 1); hf.copyWithin(0, 1);
@@ -534,6 +632,45 @@
         miss: 'Many expect any push to work, or one as big as its weight. It moves once the push beats friction, far below its weight.'
       },
       notYet: 'Real things are harder to start than to keep sliding. This table grips a moving block just as hard as a still one.',
+      // Rows that are results: friction, net force, acceleration and normal force hold one value all through a run.
+      // "Velocity up the slope" (row 3) is one moment of a run.
+      sweep: { rows: [0, 1, 2, 4] },
+      tasks: [
+        // What stays the same. On a slope with no push the block slides back at g·(sin θ − μ·cos θ): the mass cancels.
+        // Anchor: push 0, tilt 20°, μ 0.10, 4 kg, where the Acceleration row reads −2.43 m/s². One set-up only, twice
+        // the mass: a second mass would be told by the result of the first. No other one-factor change of this island
+        // is a ratio argument (friction is subtracted, not multiplied).
+        { text: 'With Push 0, Tilt 20° and Friction μ 0.10, a 4 kg block slides back, gaining 2.43 m/s every second. Change one thing, as below: how much every second now?',
+          hint: 'Write down the net force along the slope. Ask what the change does to each part of it, then to the acceleration.',
+          guess: { unit: 'm/s²', tol: 0.1,
+                   from: { push: 0, mass: 4, mu: 0.1, tilt: 20 },
+                   // How fast the block gains speed down the slope; null when it holds or goes up.
+                   value: function (p) { var a = fromRest(p); return a < 0 ? -a : null; },
+                   then: [{ push: 0, mass: 8, mu: 0.1, tilt: 20 }],
+                   how: 'Weight along the slope and friction both double with the mass, so the net force doubles. Twice the force on twice the mass: the same 2.43 m/s².',
+                   wrong: [
+                     // Acceleration in step with the mass.
+                     { value: function (p) { var a = fromRest(p); return p.mass === 4 || !(a < 0) ? null : -a * p.mass / 4; },
+                       say: 'That lets the heavier block slide faster. Its net force has doubled, but so has the mass to be moved: the two cancel.' },
+                     // Acceleration as one over the mass, as if the net force stayed what it was.
+                     { value: function (p) { var a = fromRest(p); return p.mass === 4 || !(a < 0) ? null : -a * 4 / p.mass; },
+                       say: 'That would hold if the net force stayed the same. Here it doubles: weight along the slope and friction both grow with the mass.' }
+                   ] } }
+      ],
+      why: {
+        q: 'An 18 N push on the 4 kg block meets 7.8 N of friction, and the block gains speed all the way along the table. Why does it keep gaining speed?',
+        options: [
+          'A leftover force of 10.2 N keeps adding speed',
+          'The push is bigger than friction, so the block moves',
+          'It has not yet reached the speed an 18 N push gives'
+        ],
+        answer: 0,
+        because: [
+          'Yes. Push minus friction leaves 10.2 N, the same at every speed here. A net force does not set a speed: it adds about 2.5 m/s every second.',
+          'True, but that only says why it starts. It keeps gaining speed because the 10.2 N left over goes on adding speed, second after second.',
+          'No push has a speed of its own. While any net force is left the speed keeps growing; a steady speed needs a net force of zero.'
+        ]
+      },
       explore: {
         start: { push: 0 },   // open with the block at rest: the hook asks what it takes to start it
         text: 'Push the block and friction pushes back. Until your push beats friction, nothing moves. After that the block speeds up, and a heavy block gains speed more slowly. The arrows show every force to one scale.'
@@ -713,7 +850,7 @@
           }
           legend(ctx, ax, [
             [sky, 'velocity (slope = net force / mass)'],
-            [violet, 'net force, dashed (frame top = ' + fs + ' N)']
+            [violet, 'net force, dashed (frame top = ' + fs + ' N)', [5, 4]]
           ]);
         }
       },
@@ -794,7 +931,10 @@
     var cache = { a: NaN, v: NaN, g: NaN, k: NaN, range: 0, time: 0, peak: 0, vr: 0, vt: 0, shown: false };
     var sw = { v: NaN, g: NaN, k: NaN, best: 45 };
     // For the quest: range of the last finished shot, m. A ball that left the island counts with its predicted range.
-    var latch = { last: 0 };
+    // For the challenge: time in the air of the last ball that landed on the island, s. Null when the last ball
+    // left the island, or when gravity or drag changed while it flew; `out` then says which: 'high' (above y = EY),
+    // 'far' (past x = EX) or 'changed'.
+    var latch = { last: 0, air: null, out: '' };
     var swA = new Float32Array(SA), swV = new Float32Array(SA), swD = new Float32Array(SA);
     var dotX = new Float32Array(1), dotY = new Float32Array(1);
 
@@ -919,6 +1059,8 @@
     function reset() {
       shot = 0; next = 0; cur = -1;
       latch.last = 0;
+      latch.air = null;
+      latch.out = '';
       for (var i = 0; i < SLOTS; i++) {
         st[i].on = false;
         balls[i].visible = false;
@@ -935,6 +1077,7 @@
       b.on = true;
       b.x = PX; b.y = PY;
       b.vx = p.speed * Math.cos(a); b.vy = p.speed * Math.sin(a);
+      b.t = 0; b.g0 = p.g; b.k0 = p.drag; b.same = true;
       trails[i].clear();
       trails[i].push(o.set(b.x, b.y, 0));
       balls[i].visible = true;
@@ -961,8 +1104,61 @@
       },
       notYet: 'Throw fast enough and a ball would fall around the whole Earth and never land. This flat ground cannot show that.',
       notYetAt: 6,
+      tasks: [
+        // Anchor and scale. The anchor is the default shot (45°, 8 m/s, 9.8 m/s², no air: 6.53 m on the readout and on
+        // the landing ring). Each set-up changes one part of R = v²·sin 2θ / g by a round factor: half the speed
+        // (a quarter, 1.63 m), twice the gravity (a half, 3.27 m), three quarters of the speed (nine sixteenths, 3.67 m).
+        // No angle set-up: the graph and its table show the range at every angle.
+        { text: 'At 45° and 8 m/s, with gravity 9.8 m/s² and no air, a shot lands 6.53 m away. Change one thing, as below: how far now?',
+          hint: 'With no air, range = v² · sin 2θ / g. Ask what the change does to each part.',
+          guess: { unit: 'm', tol: 0.1,
+                   from: { angle: 45, speed: 8, g: 9.8, drag: 0 },
+                   value: function (p) { refresh(p); return cache.range; },
+                   then: [
+                     { angle: 45, speed: 4, g: 9.8, drag: 0 },
+                     { angle: 45, speed: 8, g: 19.6, drag: 0 },
+                     { angle: 45, speed: 6, g: 9.8, drag: 0 }
+                   ],
+                   how: 'Range goes as speed squared over gravity. Half the speed: a quarter of 6.53 m. Twice the gravity: half of it. Three quarters of the speed: nine sixteenths.',
+                   wrong: [
+                     // The range in step with the speed: v·(8 m/s) where the law has v².
+                     { value: function (p) { if (p.speed === 8) return null; refresh(p); return cache.range * 8 / p.speed; },
+                       say: 'That is the straight-line rule: the range in step with the speed. The range goes as the speed squared.' },
+                     // Gravity counted twice, as the speed is: (9.8/g)² where the law has 9.8/g.
+                     { value: function (p) { if (p.g === 9.8) return null; refresh(p); return cache.range * 9.8 / p.g; },
+                       say: 'That squares gravity as it squares the speed. Gravity counts once: twice the gravity, half the range.' }
+                   ] } },
+        // Challenge. Best: every level-2 slider step at gravity 1.6 (66 angles × 61 speeds × 51 drags = 205 326 set-ups),
+        // each flown as the on-screen ball is (60 frames a second, two advance() substeps, dropped past x = 6 m or
+        // y = 7.6 m). Longest: 6.158 s at 78°, 9.9 m/s, drag 0.15. Higher gravity gives less (1.7 m/s²: 5.96 s).
+        // Goal: the defaults give 1.15 s, the best with one slider moved is 2.02 s, with two 4.58 s.
+        { text: 'Keep one ball in the air for more than 5 s. Its Peak height must stay under 7.46 m and its Range under 11.5 m, or it leaves the island.',
+          score: { unit: 's', better: 'high', best: 6.16, goal: 5,
+                   value: function () { return latch.air; },
+                   none: function () {
+                     // (A ball whose gravity or drag changed in flight never gets here: moving a slider starts the run again.)
+                     return latch.out === 'high' ? 'That ball rose above 7.46 m and left the island: it does not count.'
+                       : latch.out === 'far' ? 'That ball came down more than 11.5 m away, off the island: it does not count.' : null;
+                   } } }
+      ],
+      // Explore has no Launch speed slider, so it cannot show the premise.
+      why: {
+        q: 'At 45° with no air and gravity 9.8 m/s², 8 m/s lands 6.53 m away and 4 m/s lands 1.63 m away: half the speed, a quarter of the range. Why a quarter?',
+        options: [
+          'The ball is in the air for half as long',
+          'Half the air time, at half the sideways speed',
+          'The cannon’s push runs out sooner in a slow ball'
+        ],
+        answer: 1,
+        because: [
+          'Only half the reason: half the time alone would give half the range. The ball also moves sideways at half the speed, and half of a half is a quarter.',
+          'Yes. Gravity cancels half the upward speed in half the time, so the flight is half as long. The sideways speed is halved too: half of a half.',
+          'It is not a push running out: nothing pushes the ball in flight, and its blue sideways arrow never shrinks. It is half the time at half the sideways speed.'
+        ],
+        explore: false
+      },
       explore: {
-        start: { angle: 20 },   // 45° is the answer to the hook: open with a flat shot instead
+        start: { angle: 20 },  // 45° is the answer to the hook: open with a flat shot instead
         text: 'The ball keeps its sideways speed. Gravity only pulls it down, a bit faster each moment. Together they draw a curve. A shot aimed halfway between flat and steep lands farthest. With weaker gravity the same throw flies much farther.'
       },
       level: 'First-year university',
@@ -1056,7 +1252,7 @@
           var ar = PW.arrow(C.mint);
           g.add(ar);
           arrows.push(ar);
-          st.push({ on: false, x: 0, y: 0, vx: 0, vy: 0 });
+          st.push({ on: false, x: 0, y: 0, vx: 0, vy: 0, t: 0, g0: 0, k0: 0, same: true });
         }
         // Velocity components of the newest ball.
         vxArrow = PW.arrow(C.sky);
@@ -1085,18 +1281,25 @@
           fire(p);
           next = Math.max(next + 2.5, t);
         }
-        var h = dt / 2, i, j, b, landed;
+        var h = dt / 2, i, j, b, landed, u;
         for (i = 0; i < SLOTS; i++) {
           b = st[i];
           if (!b.on) continue;
           landed = false;
-          for (j = 0; j < 2 && !landed; j++) landed = advance(b, h, p.g, p.drag, RB) >= 0;
+          if (p.g !== b.g0 || p.drag !== b.k0) b.same = false;
+          for (j = 0; j < 2 && !landed; j++) {
+            u = advance(b, h, p.g, p.drag, RB);
+            landed = u >= 0;
+            b.t += landed ? u : h;
+          }
           trails[i].push(o.set(b.x, b.y, 0));
           balls[i].position.set(b.x, b.y, 0);
           if (landed || b.x > EX || b.y > EY) {
             // A landed ball rests where it fell until its slot fires again.
             b.on = false;
             latch.last = landed ? b.x - PX : cache.range;
+            latch.air = landed && b.same && b.x <= EX ? b.t : null;
+            latch.out = latch.air !== null ? '' : !b.same ? 'changed' : !landed && b.y > EY ? 'high' : 'far';
             balls[i].visible = landed;
             arrows[i].visible = false;
             if (i === cur) hideParts();
@@ -1163,11 +1366,11 @@
           PW.plotDots(ctx, ax, dotX, dotY, PW.css(C.coral), 4);
           legend(ctx, ax, air ? [
             [amber, 'with drag: best near ' + sw.best + '°'],
-            [pale, 'no air: v²·sin 2θ / g, best at 45°'],
-            [PW.css(C.coral), 'this shot: ' + fx(cache.range, 2) + ' m']
+            [pale, 'no air: v²·sin 2θ / g, best at 45°', [5, 4]],
+            [PW.css(C.coral), 'this shot: ' + fx(cache.range, 2) + ' m', 'dot']
           ] : [
             [amber, 'no air: v²·sin 2θ / g, best at 45°'],
-            [PW.css(C.coral), 'this shot: ' + fx(cache.range, 2) + ' m']
+            [PW.css(C.coral), 'this shot: ' + fx(cache.range, 2) + ' m', 'dot']
           ]);
         }
       },
@@ -1246,6 +1449,14 @@
     var dotX = new Float32Array(1), dotY = new Float32Array(1);
     // vbot: speed at the latest pass through the bottom, m/s (0 until the first pass). The quest reads it.
     var s = { th: 0, w: 0, L: 3.5, a0: 45, e0: 1, ke: 0, pe: 0, clock: 0, cross: -1, T: 0, tag: 1, vbot: 0 };
+    var heard = -1;           // for the sound: the pass through the bottom that has already ticked (a value of s.cross)
+
+    // For the prediction's wrong models: the speed at the bottom with no drag, m/s, from the energy the bars are
+    // scaled by (the height energy at release, all of it moving energy at the bottom). The prediction itself is judged
+    // by the run, s.vbot at the first pass: 3.3900 m/s against 3.3902 here for 45° on the 2 m rod.
+    function bottomSpeed(p) {
+      return p.drag === 0 ? Math.sqrt(2 * G * p.length * (1 - Math.cos(p.angle * DEG))) : null;
+    }
 
     // Arithmetic–geometric mean: the exact period is 2π√(L/g) / agm(1, cos(θ₀/2)).
     function agm(a, b) {
@@ -1322,6 +1533,74 @@
       },
       notYet: 'A swing never climbs higher than where it started. A tiny particle can sometimes slip through a hill it cannot climb.',
       notYetAt: 23,
+      // Rows that are results: the measured period (once two passes through the bottom have timed it) and the two
+      // formula rows. Rows 0 and 1 are the height, speed and energies of one moment of the swing.
+      sweep: { rows: [2, 3, 4] },
+      // Sound: one tick each time the bob passes the bottom, louder for a faster pass. Successive ticks are half a
+      // period apart; with drag they grow quieter.
+      sound: function (p, out) {
+        if (s.cross === heard) return;
+        heard = s.cross;
+        if (s.cross >= 0) out.tick(660, Math.min(1, 0.2 + s.vbot / 12));
+      },
+      soundNote: 'A tick sounds each time the bob passes the bottom, two to a full swing. A quieter tick is a slower pass.',
+      tasks: [
+        // Anchor and scale. ½·v² = g·L·(1 − cos θ): at one angle the drop goes as the rod, the speed as its square
+        // root. Anchor: 45° on the 2 m rod, 3.39 m/s. Then twice the rod (√2: 4.79 m/s) and 2.25 times the rod
+        // (1.5 times: 5.09 m/s). The new speed is on no row at lock-in; the run gives it a quarter swing later.
+        { text: 'Released from 45° on a 2 m rod with no air drag, the bob passes the bottom at 3.39 m/s. Change one thing, as below: how fast now?',
+          hint: 'The drop in height pays for the speed. Ask what the change does to the drop, then how moving energy depends on speed.',
+          guess: { unit: 'm/s', tol: 0.1,
+                   from: { length: 2, angle: 45, drag: 0 },
+                   // Judged by the run: the speed of this swing at its first pass through the bottom (null until then).
+                   value: function (p) { return p.drag === 0 && s.L === p.length && s.a0 === p.angle && s.vbot > 0 ? s.vbot : null; },
+                   then: [{ length: 4, angle: 45, drag: 0 }, { length: 4.5, angle: 45, drag: 0 }],
+                   how: 'Height energy m·g·h turns into moving energy ½·m·v². Twice the rod at the same angle is twice the drop, twice the energy, and √2 ≈ 1.41 times the speed.',
+                   wrong: [
+                     // Speed in step with the rod: L/(2 m) where the law has its square root.
+                     { value: function (p) { var u = bottomSpeed(p); return p.length === 2 || u === null ? null : u * Math.sqrt(p.length / 2); },
+                       say: 'That scales the speed with the drop. The energy is in step with the drop, but moving energy goes as the speed squared.' },
+                     // The anchor's speed again.
+                     { value: function (p) { var u = bottomSpeed(p); return p.length === 2 || u === null ? null : u / Math.sqrt(p.length / 2); },
+                       say: 'That is the speed on the 2 m rod again. The same angle on a longer rod is a bigger drop, so there is more height to spend.' }
+                   ] } },
+        // Boundary: where the small-angle formula stops being good to 5 %. The exact ratio T/T₀ = 1/agm(1, cos(θ₀/2))
+        // is 1.04978 at 50° and 1.05189 at 51°, whatever the length. Judged on the measured period of this swing;
+        // "smallest" means one degree less would not do.
+        { text: 'Keep Air drag at 0. Find the smallest Release angle at which the Measured period is at least 5 % longer than the Small-angle row says.',
+          hint: 'Compare the Measured period row with the Small-angle row at two angles. Then try another Length: does the gap move?',
+          done: function (p) {
+            if (p.drag !== 0 || !(s.T > 0)) return false;
+            return s.T >= 1.05 * 2 * Math.PI * Math.sqrt(s.L / G) && 1 / agm(1, Math.cos((s.a0 - 1) * DEG / 2)) < 1.05;
+          },
+          // A swing that drag has already shortened is no longer the swing the Release angle names. Two more runs
+          // that cannot win say so: one just short of 5 % (at 50° on the 2.2 m rod the rows, rounded to a millisecond,
+          // give 3.124 / 2.975 = 1.0501 where the swing is 4.98 % longer), and one past 5 % that is not the smallest.
+          none: function (p) {
+            if (p.drag !== 0) return 'Air drag is on: this swing does not count. Set Air drag to 0.';
+            if (s.ke + s.pe < 0.999 * s.e0) return 'Air drag has already shortened this swing. Move Release angle to start a fresh one.';
+            if (!(s.T > 0)) return null;
+            var r = s.T / (2 * Math.PI * Math.sqrt(s.L / G));
+            return r >= 1.045 && r < 1.05 ? 'Just short: this swing’s period is ' + fx(100 * (r - 1), 2) + ' % longer than the small-angle value.'
+              : r >= 1.05 && 1 / agm(1, Math.cos((s.a0 - 1) * DEG / 2)) >= 1.05 ? 'Past 5 % here, but a smaller Release angle is past it too.' : null;
+          },
+          at: { angle: 51, drag: 0 },
+          say: 'Up to here the small-angle formula is within 5 %, on a rod of any length. Wider swings take longer still: 13.7 % longer at 80°.' }
+      ],
+      why: {
+        q: 'From 45° with no drag, a 2 m rod gives 3.39 m/s at the bottom and a 4 m rod 4.79 m/s. Twice the drop, but only 1.41 times the speed. Why not twice?',
+        options: [
+          'Twice the drop stores twice the energy, no more',
+          'Moving energy goes as the speed squared',
+          'A longer rod swings more slowly, which holds the bob back'
+        ],
+        answer: 1,
+        because: [
+          'True, and only half the reason: why is twice the energy not twice the speed? Because moving energy goes as the speed squared.',
+          'Yes. Twice the height energy becomes twice the moving energy, ½·m·v². Doubling v² multiplies v by √2 ≈ 1.41.',
+          'A longer rod does take longer per swing, but that is no brake: with no drag all the height energy still turns into motion.'
+        ]
+      },
       level: 'First-year university',
       law: '½·m·v² + m·g·h = constant',
       text: 'At the top of the swing the bob is high and slow. At the bottom it is low and fast. Height energy and moving energy trade places, and the total stays the same until air drag turns some into heat. Big swings take a little longer than small ones.',
@@ -1505,7 +1784,7 @@
           legend(ctx, ax, [
             [PW.css(C.amber), 'the swing so far'],
             [rgba(C.sky, 0.7), 'constant energy from release'],
-            [pale, 'separatrix: just reaches the top']
+            [pale, 'separatrix: just reaches the top', [5, 4]]
           ]);
         }
       },

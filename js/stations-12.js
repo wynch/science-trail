@@ -25,7 +25,7 @@
     controls.forEach(function (c) { o[c.key] = c.type === 'button' ? 0 : c.value; });
     return o;
   }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function gauss() { return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(TAU * Math.random()); }
   var SUPS = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
@@ -580,6 +580,19 @@
         miss: 'Many think the heads hold the ball, or that it is luck. Heads just face the water; sticky tails, huddling together, build it.' },
       notYet: 'Slimmer molecules like these make sheets: the skin round every cell. How do cells store energy across that skin?',
       notYetAt: 43,
+      // No tasks: every number here is a slow, noisy Monte Carlo average (the free count wanders between 8 and 25 of
+      // 140 in four 40 s runs at the defaults), so no prediction holds to a tenth and no threshold can be checked on the spot.
+      // The why is anchored on those runs: 82 to 94 % in aggregates at 10, 20, 30 and 40 s, mean size 6.0 to 7.9.
+      why: { q: 'At Tail stickiness 3, about 85 to 90 % of the 140 molecules sit in balls. The rest stay free, however long you wait. Why do some always stay free?',
+        options: ['They have not found a ball yet; in time all join', 'Every ball is full, with no room for one more', 'Freedom to roam the box balances the gain from sticking'],
+        answer: 2,
+        because: [
+          'No. Wait as long as you like: molecules keep leaving the balls as fast as others join, and the free share holds.',
+          'Big heads do limit a ball to about 7. But free molecules could always start a new ball, so room is not what keeps them out.',
+          'Yes. In a ball a molecule gains stickiness but gives up the whole box. With this few left free the two balance: as many leave as join.'
+        ] },
+      // No sweep: after 4 s the mixture is still gathering, and every row is a one-second average of a count that keeps wandering.
+      sweep: false,
       explore: { title: 'Soap that builds itself',
         text: 'Each molecule has a blue head that likes water and two amber tail beads that avoid it. Water is not drawn. Tails that touch stick, so the molecules gather with tails inside and heads outside: a tiny ball. Nobody gives instructions.' },
       level: 'Upper-division',
@@ -1246,6 +1259,22 @@
         miss: 'Many think something folds it, or that heat packs it. Heat shakes it open; once cooler, random wriggles stick, amber to amber.' },
       notYet: 'A folded protein can grip one kind of molecule and change it fast. How does its shape do that?',
       notYetAt: 41,
+      // No tasks. No prediction: the model has no scaling law. No challenge: the natural one ("36 beads, lowest energy
+      // seen −13 or lower within 10 s") was swept with the island's own reset and update, 20 runs at each of the 39
+      // temperature stops and 40 cooling runs: it is passed in 5 runs of 20 at the default 0.5 and in 6 to 11 of 20
+      // between 0.30 and 0.45, so one run is mostly luck. No boundary: every reading is one moment of a random run.
+      // The why is anchored on the 20-bead chain at temperature 2: mean energy −1.28 ε over 30 s, 14 % of the best
+      // contacts made (the Thermometer note). The ghost's free two-state share there is 1/(1 + e^(−1/2)) = 62 %.
+      why: { q: 'At temperature 2 the 20-bead chain keeps only about 1 of its 9 best contacts. Why does heat open the ball?',
+        options: ['Open shapes far outnumber folded ones, and heat lets the chain roam', 'Heat weakens the stickiness between two amber beads', 'Stronger kicks knock each contact loose more often'],
+        answer: 0,
+        because: [
+          'Yes. A contact is worth ε at any temperature, but there are vastly more open shapes. Hot, the energy counts for little and the numbers win.',
+          'No. On this island two amber beads that touch lower the energy by the same ε at every temperature. What changes is how much that ε counts.',
+          'True, but only part of it. Contacts free to flip alone would still hold 62 % of the time at temperature 2. Tied into a chain they hold far less.'
+        ] },
+      // No sweep: the rows are moments of a random run (energy now, size now, Q now), the temperature set, and a move counter.
+      sweep: false,
       explore: { text: 'A protein is a chain of beads. Amber beads avoid water; blue beads like it. Amber beads that touch lower the energy. Random moves, kept more readily when they lower it, fold the chain around an amber core. Heat opens it again.' },
       level: 'Upper-division',
       law: 'E = −ε × (H–H contacts)',
@@ -1629,7 +1658,7 @@
     // squares) for the error bar. Locked enzymes work in bursts, so √N alone would be too small.
     var bP = new Float64Array(NSTOP), bT = new Float64Array(NSTOP);
     var bN = new Float64Array(NSTOP), bS = new Float64Array(NSTOP), bQ = new Float64Array(NSTOP);
-    var mm = {}, mmD = {}, dpool = [];
+    var mm = {}, mmD = {}, mmT = {}, dpool = [];
     var ev = new Int16Array(512);
     var built = false, bodies, heldS, heldI, sub, inh, prodMesh, rateGauge, busyGauge;
     var labTop, labInh, labCount, labRate, labBusy;
@@ -1943,6 +1972,42 @@
         miss: 'Many expect an enzyme to wear out like fuel. It holds each molecule a moment, then lets go unchanged, ready for the next.' },
       notYet: 'Here the twelve enzymes never change in number; a real cell makes more when it needs them. Who decides?',
       notYetAt: 45,
+      tasks: [
+        // Boundary: how much substrate wins the pocket back from a competitive inhibitor. The criterion is the amber
+        // curve over the steel "no inhibitor" curve of the graph (mm.v over mm.v0), at this stop and at the stop below.
+        // With k_cat 5 and [I] = 2: [S] = 16 (slider 1.20) gives 4.21 against 4.71 per s (0.894); [S] = 18 (slider 1.25)
+        // gives 4.29 against 4.74 (0.905). No prediction here: the rate law is a formula to plug, with no round-factor scaling.
+        { text: 'Choose the Competitive inhibitor at [I] = 2, with k_cat 5. Find the lowest substrate stop where the formula rate is within a tenth of the rate with no inhibitor.',
+          hint: 'The graph draws both curves. For numbers, read the formula rate with the inhibitor, then with Inhibitor set to None.',
+          done: function () {
+            if (st.mode !== 1 || st.I !== 2 || st.kcat !== 5 || !(st.x > S_LO)) return false;
+            michaelis(st.S, st.kcat, st.I, st.mode, mmT);
+            var here = mmT.v / mmT.v0;
+            michaelis(Number(Math.pow(10, st.x - S_STEP).toPrecision(2)), st.kcat, st.I, st.mode, mmT);
+            return here >= 0.9 && mmT.v / mmT.v0 < 0.9;
+          },
+          // What is off in the set-up, never where the stop is: 1/(1 + [I]) of the rate is left at every [S] when noncompetitive.
+          none: function () {
+            return st.mode === 2 ? 'A pure noncompetitive inhibitor leaves the same share of the rate at every substrate level. Choose Competitive.'
+              : st.mode !== 1 ? null : st.I !== 2 ? 'Inhibitor [I] is not at 2.' : st.kcat !== 5 ? 'Turnover k_cat is not at 5.' : null;
+          },
+          at: { S: 1.25, kcat: 5, I: 2, inh: 'comp' },
+          say: 'At [S] = 18 substrate wins nearly every race for an empty pocket. A noncompetitive inhibitor would not give way at any level.' }
+      ],
+      // Anchors: 2.50 per s is the formula rate at the defaults (counted 2.49 ± 0.09 in 30 s); 0.0022 per s is the scene's
+      // own "no enzyme" label there (bareRate(1)); 53 and 75 kJ/mol are the Hill and ball note at k_cat 5.
+      why: { q: 'At the defaults each enzyme makes 2.5 products a second. Take the enzymes out and the same beads manage 0.0022: over a thousand times fewer. Why is the pocket so much faster?',
+        options: ['The enzyme feeds some of its own energy into each bead', 'In the pocket the hill a bead must cross is lower', 'The pocket catches beads and holds them ready to react'],
+        answer: 1,
+        because: [
+          'No. The enzyme comes out unchanged and gives up nothing. No bead gets extra energy; each has a lower hill to cross.',
+          'Yes. In the pocket the hill is 53 kJ/mol instead of 75. As on island 35, a lower hill lets vastly more beads cross.',
+          'Catching is needed, but holding a bead does not make it react: on the bare hill it would still face 75 kJ/mol. The gain is the lower hill.'
+        ] },
+      // No sweep: no row starts with a settled number. The counted rate has 2 s of counting behind it after 4 s (still
+      // moving in 9 of 9 runs of a trial sweep) and shows no number at all for the first 3 s; "Holding a substrate"
+      // starts with the count at this instant, the k_cat/K_M row with the mantissa of a power of ten.
+      sweep: false,
       explore: { text: 'Each coral blob is an enzyme with a pocket. A blue bead that lands in a free pocket is either let go or turned into a green product. More blue beads mean more product, until every pocket is busy: the rate levels off.' },
       level: 'Second-year university',
       law: 'v = V_max·[S] / (K_M + [S])',
@@ -2059,6 +2124,14 @@
         clearTally(true);
         Z.products = 0;
         draw(0);
+        // A shape for each kind, so they part without their colours (blue and green merge under blue-yellow colour
+        // blindness, blue and violet under red-green): substrate a ball, product a diamond, inhibitor a cube.
+        // Made last: a new geometry draws a random id, and earlier the seeded draws must stay as they were.
+        prodMesh.geometry.dispose(); prodMesh.geometry = new THREE.OctahedronGeometry(0.095);
+        inh.mesh.geometry.dispose(); inh.mesh.geometry = new THREE.BoxGeometry(0.15, 0.15, 0.15);
+        heldI.geometry.dispose(); heldI.geometry = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+        legendDots[2].geometry = new THREE.OctahedronGeometry(0.13);
+        legendDots[3].geometry = new THREE.BoxGeometry(0.16, 0.16, 0.16);
       },
       reset: reset,
       update: update,
@@ -2110,9 +2183,14 @@
           // The old model's ghost: the rate with no enzyme, island 35's bare hill.
           if (st.ghost) {
             for (i = 0; i < NCV; i++) cvG[i] = bareRate(cvS[i]);
+            // Drawn here, not with PW.plotLine, which clears the dash before it strokes.
             ctx.save();
+            ctx.beginPath(); ctx.rect(ax.x0, ax.y0, ax.x1 - ax.x0, ax.y1 - ax.y0); ctx.clip();
+            ctx.beginPath();
+            for (i = 0; i < NCV; i++) { if (i) ctx.lineTo(ax.X(cvS[i]), ax.Y(cvG[i])); else ctx.moveTo(ax.X(cvS[i]), ax.Y(cvG[i])); }
             if (ctx.setLineDash) ctx.setLineDash([6, 4]);
-            PW.plotLine(ctx, ax, cvS, cvG, rgba(C.paper, 0.75), 1.4);
+            ctx.strokeStyle = rgba(C.paper, 0.75); ctx.lineWidth = 1.4;
+            ctx.stroke();
             ctx.restore();
             note(ctx, 'no enzyme', ax.x1 - 4, ax.Y(bareRate(20)) - 9, rgba(C.paper, 0.85), 'right');
           }

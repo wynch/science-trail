@@ -75,9 +75,7 @@
 
   // ── 2D panel helpers ──
   var INK = '#e8ecf4', DIM = '#8b97b8';
-  function css(hex) {
-    return PW.css ? PW.css(hex) : '#' + ('000000' + hex.toString(16)).slice(-6);
-  }
+  var css = PW.css;
   function ptext(ctx, str, x, y, color, align) {
     ctx.font = '11px system-ui, sans-serif';
     ctx.textAlign = align || 'left';
@@ -163,6 +161,9 @@
       var ay = y - CY, ax = x + gap / 2, bx = x - gap / 2;
       return 1 / Math.sqrt(ax * ax + ay * ay + 1e-4) + q2 / Math.sqrt(bx * bx + ay * ay + 1e-4);
     }
+
+    // Force between the pair in scene units: above zero pushes apart, below zero pulls together.
+    function forceOf(q2, gap) { return K * q2 / (gap * gap); }
 
     // Point on the axis where the two fields cancel, or null when there is none.
     function nullX(q2, gap) {
@@ -419,6 +420,47 @@
       },
       notYet: 'Here the charges feel each other at once. Shake one, and how long before the other notices?',
       notYetAt: 19,
+      tasks: [
+        // Anchor and scale on F = K·q₁·q₂ / r² (the "Force" readout row, forceOf). Anchor: the default pair, +1 and −1
+        // at 4 m, 6.25 shown as 6.3 units. Each set-up changes one part by a factor of two: half the gap (four times,
+        // 25.0), twice the second charge (twice, 12.5), half the second charge (half, 3.1). No gap of 8 m: Try-it 2
+        // prints that force.
+        { text: 'Charges +1 and −1 held 4 m apart pull with a force of 6.3 units. Change one thing, as below: how strong is the force now?',
+          hint: 'The force is k·q₁·q₂ / r². Ask what the change does to the top, and what it does to the bottom.',
+          guess: { unit: 'units', tol: 0.1,
+                   from: { q2: -1, gap: 4 },      // the anchor of the text: the set-up line lists only what differs
+                   value: function (p) { return Math.abs(forceOf(p.q2, p.gap)); },
+                   then: [
+                     { q2: -1, gap: 2 },
+                     { q2: -2, gap: 4 },
+                     { q2: -0.5, gap: 4 }
+                   ],
+                   how: 'Force goes as the charges multiplied, over the gap squared. Half the gap: four times 6.3. Twice the second charge: twice 6.3. Half the charge: half of it.',
+                   wrong: [
+                     // The force in step with one over the gap: (4 m)/r where the law has (4 m)²/r².
+                     { value: function (p) { return p.gap === 4 ? null : Math.abs(forceOf(p.q2, 4)) * 4 / p.gap; },
+                       say: 'That is the straight-line rule: half the gap, twice the force. The force goes as one over the gap squared.' },
+                     // The charge counted twice, as the gap is: q₂² where the law has q₂.
+                     { value: function (p) { return Math.abs(p.q2) === 1 ? null : Math.abs(forceOf(-1, p.gap)) * p.q2 * p.q2; },
+                       say: 'That squares the charge as it squares the gap. A charge counts once: the force changes in step with it.' }
+                   ] } }
+      ],
+      // No boundary or challenge here: the scene is a static map with one closed formula, so every threshold is a
+      // single slider nudge. Anchor of the why: the default pair (6.3 units) and half its gap (25.0 units).
+      why: {
+        q: 'With charges +1 and −1, the pull is 6.3 units at a gap of 4 m and 25.0 units at 2 m. Why four times as strong, not twice?',
+        options: [
+          'Distance uses the push up: less is lost over a short gap',
+          'Closer to a charge, its field lines are packed tighter',
+          'The push spreads over a sphere, whose area goes as r²'
+        ],
+        answer: 2,
+        because: [
+          'Nothing is used up on the way: no field line stops in empty space. The lines only spread apart, so fewer cross each patch.',
+          'True, but why four? On this flat picture, lines at half the distance are only twice as dense. In space they spread over a sphere.',
+          'Yes. The same push crosses every sphere round the charge. At half the distance the sphere has a quarter of the area: the push is four times as strong.'
+        ]
+      },
       level: 'First-year university',
       law: 'F = k·q₁·q₂ / r²',
       text: 'Like charges push apart; unlike charges pull together. The small arrows show which way a positive speck gets pushed, and the glowing specks follow them. Field lines trace the same push from plus to minus. Bring the charges closer: the force grows fast.',
@@ -536,7 +578,7 @@
       },
       readoutCore: 2,
       readout: function (p) {
-        var F = K * p.q2 / (p.gap * p.gap);
+        var F = forceOf(p.q2, p.gap);
         var U = p.q2 === 0 ? 0 : K * p.q2 / p.gap;
         fieldAt(0, CY, p.q2, p.gap);
         var Em = K * E.x, Vm = K * potAt(0, CY, p.q2, p.gap);
@@ -816,6 +858,15 @@
 
     function pct(R) { return (R < 0.0995 ? (R * 100).toFixed(1) : String(Math.round(R * 100))) + '%'; }
 
+    // The challenge: why the ray last solved does not count, or '' when it does.
+    function scoreOut() {
+      return !G.inside ? 'The light must start inside the glass: this run does not count.'
+        : G.colors ? 'Switch off "Split into colours": this run does not count.'
+          : G.n < 1.4999 ? 'The index is below 1.5: this run does not count.'
+            : G.tir ? 'All of the light is reflected here: none gets out.'
+              : G.th2 * DEG <= 65 ? 'The Bent angle is 65° or less: this run does not count.' : '';
+    }
+
     PW.addStation({
       n: 10,
       title: 'Light',
@@ -840,6 +891,42 @@
       },
       notYet: 'The ray bends because light is slower in glass. But what is light, that it can slow down at all?',
       notYetAt: 19,
+      tasks: [
+        // No prediction here: Snell's law ties sines together, so no change by a round factor gives a number to work
+        // out in the head, and the readout prints the critical and Brewster angles for whatever index is set.
+        // Challenge: least reflection for a ray that leaves the glass steeply bent. G is the ray last solved; the
+        // number is G.R in per cent, to four decimals. No delay of the island's own: the engine counts a score once
+        // it has stood still for half a second, and only after the learner's own change of a control.
+        // Swept with this island's own solve(): index 1.50 to 2.40 in steps of 0.05, angle 0° to 85° in steps of 1°,
+        // the three polarisations, light starting inside, colours off (19 × 86 × 3 = 4,902 set-ups, 186 of them with a
+        // Bent angle above 65°), each read through score.value. Best: 0.0013 % (0.001306) at n = 2.25,
+        // 24°, p (bent 66.2°). Unpolarised never gets under 13.4 %, s never under 25.5 %; p gets under 0.5 % at nine
+        // set-ups, all from n = 1.95 up, one angle for each index (none at n = 2.05).
+        // The value is rounded to 0.0001 % so that the best run ties `best` on every machine (a last-bit difference
+        // in sin or asin would otherwise read "You beat our best").
+        { text: 'Start inside the glass, index 1.5 or more, colours not split. Get the Bent angle above 65° with under 0.5 % reflected.',
+          hint: 'One polarisation has an angle at which nothing is reflected: the Brewster angle on the readout. Then choose a glass that bends the ray enough there.',
+          at: { inside: true, pol: 'p', n: 2.25, angle: 24, colors: false },
+          score: { unit: '%', better: 'low', best: 0.0013, goal: 0.5,
+                   value: function () { return scoreOut() ? null : Math.round(G.R * 1e6) / 1e4; },
+                   none: function () { return scoreOut(); } } }
+      ],
+      // Anchor: light starting inside, n = 1.50. Readout: 79.8° bent at 41°, "all reflected" at 42°; 5.5 % reflected
+      // at 30° (unpolarised); critical angle 41.8°.
+      why: {
+        q: 'From inside glass of index 1.50, a ray at 41° leaves bent to 79.8°. At 42° none of it gets out. Why not?',
+        options: [
+          'The ray leaving already lies almost flat; it cannot bend further',
+          'A glass surface always sends some of the light back inside',
+          'Slanted light travels further in the glass and is soaked up'
+        ],
+        answer: 0,
+        because: [
+          'Yes. Leaving glass, the ray bends away from the dashed line: 79.8° at 41°. At 41.8° it would lie flat along the surface. Beyond that no exit angle is left.',
+          'Only part of it: at 30° just 5.5% comes back and the rest leaves. Something else must shut the way out completely.',
+          'Nothing is soaked up: "Reflected" reads 100%, so all the light is still there. It has turned back, not faded.'
+        ]
+      },
       level: 'First-year university',
       law: 'n₁·sin θ₁ = n₂·sin θ₂',
       text: 'A ray of light hits glass. Light moves slower in glass, so the ray bends toward the dashed line. Start inside the glass and raise the angle: past the critical angle all of it bounces back. Pick p polarisation and find the angle where the reflection vanishes.',
@@ -1093,6 +1180,7 @@
     var clockR, pulseL, pulseR, trail, labL, labR, tagL, tagR, wLab;
     var xr, dirX, yL, dL, yR, dR, ticksL, ticksR, shownL, shownR;
     var tHome = 0, tauR = 0, done = false, lastOnce = null, lastBeta = null, tagState = -1, wBeta = null;
+    var heardL = 0, heardR = 0;       // sound: ticks already clicked
     var v = new V3();
 
     // History for the panel: island time and the (fractional) tick counts of both clocks.
@@ -1286,6 +1374,50 @@
       },
       notYet: 'From the traveller’s seat, the home clock is the one moving. So why is the traveller the one who ages less?',
       notYetAt: 21,
+      tasks: [
+        // No prediction here: γ = 1/√(1 − v²/c²) is no scaling law, so a change of speed by a round factor gives
+        // nothing to work out by ratio; it could only be plugged into the formula.
+        // Boundary: where the everyday rule (the ghost, which ticks in step with the still clock) is still within a
+        // tenth. The moving clock makes 1/γ ticks for each tick of the ghost: 0.917 at 0.40 c (γ = 1.09), 0.893 at
+        // 0.45 c (γ = 1.12), from this island's own gamma(). The slider moves in steps of 0.05 c.
+        { text: 'Tick "Show the old model": it keeps the clocks in step. Find the highest speed where the moving clock still makes 9 ticks or more for the still clock’s 10.',
+          hint: 'γ on the readout is the still clock’s ticks for one tick of the moving clock. 10 ticks for 9 is γ = 1.11.',
+          done: function (p) {
+            return ghOn && tHome > 2 && betaOf(p) > 0 && 1 / gamma(p) >= 0.9 && 1 / gamma({ v: betaOf(p) + 0.05 }) < 0.9;
+          },
+          // What is off, while it is: the tick box, or a clock that stands still. The speed itself is the search.
+          none: function (p) {
+            return !p.ghost ? 'Tick "Show the old model" first.'
+              : betaOf(p) === 0 ? 'At 0 c the right clock stands still: give it a speed.' : '';
+          },
+          at: { v: 0.4, trip: 'shuttle', ghost: true },
+          say: 'Up to 0.40 c the everyday rule is off by less than a tenth. Nothing people ride comes near that speed, so the old rule served for centuries.' }
+      ],
+      // Anchor: the default 0.6 c, γ = 1.25 on the readout: 5 ticks of the still clock for 4 of the moving one, and a
+      // light path 1.25 times the 3 m gap per tick. The scene's light moves at 4 m/s (CS).
+      why: {
+        q: 'At 0.6 c the moving clock makes 4 ticks while the still clock makes 5. Why does it tick slower?',
+        options: [
+          'Its light has a longer, slanted way between the mirrors',
+          'Its light keeps the same speed on a longer, slanted path',
+          'Moving fast strains the clock, so its parts run slow'
+        ],
+        answer: 1,
+        because: [
+          'True, but not enough. If the light also gained the clock’s speed, as a thrown ball would, it would cross the longer path in the same time: the old model.',
+          'Yes. Light moves at 4 m/s here for everyone. The slanted path is 1.25 times longer, so each tick takes 1.25 times as long.',
+          'Nothing is strained: the mirrors stay 3 m apart and the light keeps its speed. Fast muons, which have no parts at all, live longer in the same way.'
+        ]
+      },
+      // Sound: one click per tick, low for the still clock, higher for the moving one. heardL and heardR are the
+      // counts already clicked; a count that went down is a restart and makes no click.
+      sound: function (p, s) {
+        if (ticksL > heardL) s.tick(330, 0.5);
+        if (ticksR > heardR) s.tick(660, 0.5);
+        heardL = ticksL; heardR = ticksR;
+      },
+      soundNote: 'Sound: a low click at each tick of the still clock, a higher click at each tick of the moving clock.',
+      sweep: { rows: [3, 4] },      // γ and the width; the tick counts and the clock time are still running at 4 s
       explore: { title: 'Fast clocks' },
       level: 'First-year university',
       law: 'γ = 1 / √(1 − v²/c²)',
@@ -1548,6 +1680,9 @@
 
     function sinc(x) { return Math.abs(x) < 1e-6 ? 1 : Math.sin(x) / x; }
     function lamOf(p) { return Math.min(0.1, Math.max(0.03, numOr(p.lambda, DEF.lambda))); }
+    // Fringe spacing Δy = λL/d, metres on the screen: the readout row, the bracket under the screen and the task.
+    function fringeOf(lam, d) { return lam * L / d; }
+    var heard = 0, lastU = 0;          // sound: landings already clicked, and where the last one landed
     function modeOf(p) { return flag(p.single, DEF.single) ? SINGLE : flag(p.watch, DEF.watch) ? WATCHED : TWO; }
 
     // Relative chance (0..1) of landing at u, metres along the screen, 0 = centre.
@@ -1592,6 +1727,7 @@
       var i = landed % MAXD;
       dPos[i * 3] = u; dPos[i * 3 + 1] = y; dPos[i * 3 + 2] = 0.03;
       landed++;
+      lastU = u;
       dots.geometry.setDrawRange(0, Math.min(landed, MAXD));
       dots.geometry.attributes.position.needsUpdate = true;
       var b = Math.floor((u + W / 2) / W * NB);
@@ -1636,7 +1772,7 @@
       shutter.position.x = d / 2;
 
       // Bracket under the screen: one fringe spacing Δy = λL/d, from dark band to dark band.
-      var dy = lam * L / d, yb = -HH / 2 - 0.62;
+      var dy = fringeOf(lam, d), yb = -HH / 2 - 0.62;
       var show = mode === TWO;
       brk.visible = show;
       brkLabel.visible = show;
@@ -1725,6 +1861,54 @@
       },
       notYet: 'Each dot lands at one spot, yet its wave passed both slits. What rule tells that wave how to move?',
       notYetAt: 23,
+      tasks: [
+        // Anchor and scale on Δy = λL/d (the "Fringe spacing" readout row, fringeOf). Anchor: slits 0.4 m apart,
+        // wavelength 0.05 m, 0.65 m. Each set-up changes one part by a factor of two: twice the gap (half, 0.33 m),
+        // twice the wavelength (twice, 1.30 m), half the gap (twice, 1.30 m). The anchor is not the default gap of
+        // 0.5 m: from there the two doublings are the numbers Try-it 1 and 2 print, and half the gap is off the slider.
+        { text: 'With slits 0.4 m apart and a wavelength of 0.05 m, the stripes are 0.65 m apart. Change one thing, as below: how far apart now?',
+          hint: 'The spacing is λ·L/d, as the readout row says. Ask what the change does to the top, and what it does to the bottom.',
+          guess: { unit: 'm', tol: 0.1,
+                   from: { gap: 0.4, lambda: 0.05 },      // the anchor of the text: the set-up line lists only what differs
+                   value: function (p) { return modeOf(p) === TWO ? fringeOf(lamOf(p), p.gap) : null; },
+                   then: [
+                     { gap: 0.8, lambda: 0.05 },
+                     { gap: 0.4, lambda: 0.1 },
+                     { gap: 0.2, lambda: 0.05 }
+                   ],
+                   // The set-ups leave the two tick boxes alone: stripes exist only with both off.
+                   ready: function (p) { return modeOf(p) === TWO ? null : 'Switch off "Watch which slit" and "Close one slit" first: only then are there stripes.'; },
+                   how: 'Spacing goes as wavelength over slit gap. Twice the gap: half of 0.65 m. Twice the wavelength: twice 0.65 m. Half the gap: twice 0.65 m.',
+                   wrong: [
+                     // The rule upside down: d/λ where the law has λ/d, from the anchor's own spacing.
+                     { value: function (p) { return fringeOf(0.05, 0.4) * (p.gap / 0.4) * (0.05 / lamOf(p)); },
+                       say: 'That turns the rule upside down. A longer wave spreads the stripes; slits further apart close them up.' }
+                   ],
+                   none: function (p) { return modeOf(p) === TWO ? null : 'With a watcher or a closed slit there are no stripes to measure.'; } } }
+      ],
+      // Anchor: the default set-up, 0.52 m on the bracket under the screen and on the readout.
+      why: {
+        q: 'Unwatched, with slits 0.5 m apart, the dots pile up in stripes 0.52 m apart. Watched, they make one smooth bump. Why does watching wipe out the stripes?',
+        options: [
+          'A record of the slit exists, so the two paths cannot combine',
+          'Watched particles stop being waves and fly straight like bullets',
+          'The watcher knocks each particle off its straight course'
+        ],
+        answer: 0,
+        because: [
+          'Yes. Stripes come from the two paths adding up at the screen. Once anything records which slit, the paths no longer add: only the two one-slit bumps are left.',
+          'Bullets would pile up in two narrow bands. Each watched particle still spreads as a wave from its slit, into a wide bump. Only the adding is lost.',
+          'It need not touch the particle. The watched pattern is exactly the two one-slit bumps added, not a blurred set of stripes: a record of the slit is enough.'
+        ]
+      },
+      // Sound: a click when a particle lands, pitched by where: 300 Hz at the left edge of the screen, 1,300 Hz at
+      // the right. One click a frame at most, and the engine drops clicks beyond twenty a second.
+      sound: function (p, s) {
+        if (landed > heard) s.tick(800 + 200 * lastU, 0.5);
+        heard = landed;
+      },
+      soundNote: 'Sound: a click as a particle lands, higher in pitch the further right on the screen. Beyond twenty landings a second some clicks are dropped.',
+      sweep: { rows: [2, 4] },      // spacing and half width; "Particles landed" is a counter, the wavelength row echoes its slider
       explore: {
         title: 'Particles or waves?',
         text: 'The particles land one by one, yet the dots build stripes: each particle goes through both slits as a wave and overlaps itself. Switch on the watcher to see which slit it takes, and the stripes fade. Closer slits spread the stripes.'
@@ -1924,7 +2108,7 @@
           ['State', mode === SINGLE ? 'one slit open: one wide bump' :
             mode === WATCHED ? 'no stripes: watching picks one path' : 'stripes: nothing records which slit'],
           ['Particles landed', String(landed)],
-          ['Fringe spacing λL/d', mode === TWO ? (lam * L / p.gap).toFixed(2) + ' m' : 'none'],
+          ['Fringe spacing λL/d', mode === TWO ? fringeOf(lam, p.gap).toFixed(2) + ' m' : 'none'],
           ['Wavelength λ = h/p', lam.toFixed(2) + ' m'],
           ['One-slit half width λL/a', (lam * L / SLIT).toFixed(2) + ' m']
         ];

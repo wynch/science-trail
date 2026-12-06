@@ -21,7 +21,7 @@
   function lvl(x) { return fmt(x, x >= 100 ? 0 : x >= 10 ? 1 : 2); }
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function num(v, fallback) { v = Number(v); return isFinite(v) ? v : fallback; }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function setText(label, s) { if (label._txt !== s) { label._txt = s; label.setText(s); } }
   function defaults(controls) {
@@ -66,6 +66,17 @@
     return m;
   }
   // Panel helpers.
+  // The height for a curve's end tag: moved up in 10 px steps until it clears the tags already placed (kept in used).
+  function endTagY(used, y) {
+    for (var tries = 0; tries < 4; tries++) {
+      var clash = false;
+      for (var i = 0; i < used.length; i++) if (Math.abs(used[i] - y) < 10) clash = true;
+      if (!clash) break;
+      y -= 10;
+    }
+    used.push(y);
+    return y;
+  }
   function note(ctx, text, x, y, color, align) {
     ctx.save();
     ctx.font = FONT;
@@ -668,9 +679,12 @@
         n = unroll(hD[s], null, NH);
         if (n > 1) PW.plotLine(ctx, ax, px.subarray(0, n), py.subarray(0, n), rgba(SPC[s], 0.32), 1);
       }
+      var tagY = [];
       for (s = 0; s < 3; s++) {
         n = unroll(hS[s], null, NH);
         if (n > 1) PW.plotLine(ctx, ax, px.subarray(0, n), py.subarray(0, n), css(SPC[s]), 1.5);
+        // Each curve's letter at its newest end: B and C share a colour under blue-yellow colour blindness.
+        if (n > 1) note(ctx, 'ABC'.charAt(s), Math.min(ax.X(px[n - 1]), ax.x1) - 3, endTagY(tagY, ax.Y(py[n - 1]) - 7), css(SPC[s]), 'right');
       }
       note(ctx, 'A', ax.x0 + 8, ax.y0 + 9, css(SPC[0]));
       note(ctx, 'B', ax.x0 + 22, ax.y0 + 9, css(SPC[1]));
@@ -738,6 +752,31 @@
       },
       notYet: 'Here one cell runs its circuit alone. How do cells side by side end up different, making spots and stripes?',
       notYetAt: 46,
+      // No checked task. The one clean law is the 1/√N rule for the noise, but the size slider is a power of ten:
+      // "four times the molecules" is 0.6 on it, and saying so takes more words than a task text has. No boundary:
+      // where the memory ends (α_c = 2 at n = 2) is one slider moved until the "Stable states" row changes.
+      // Sweep: in the switch and the clock only "Stable states" (row 2) is a result 4 s into a run. Row 1 is the
+      // noisy levels of one moment, row 3 is still "measuring…", row 4 is the count of flips so far (switch) or still
+      // "measuring…" (clock). In the thermostat row 2 always starts with "1 of 1", and the result is row 4, "Time to
+      // half level", which comes from the rate equation and is there at once.
+      sweep: { rows: function (p) { return p.circuit === 'thermo' ? [4] : [2]; } },
+      // Numbers: Switch at the defaults, amber pulse: "switch holds V high", levels U, V 0.02, 31.3 after 10 s of run
+      // and 0.02, 32.3 after 20 s: V wanders by about 2.5 % round the fixed point α/(1 + u²) = 31.6.
+      // The pulse lasts T_PULSE = 3 protein lifetimes.
+      why: {
+        q: 'A zap removes the amber protein (U) for 3 lifetimes. Long after it ends, blue (V) stays high, near 32, and amber near zero. Why does amber not come back?',
+        options: [
+          'The zap damaged the amber gene, so it cannot restart',
+          'Blue protein is long-lived and has simply not decayed yet',
+          'High blue keeps the amber gene shut, which keeps blue high'
+        ],
+        answer: 2,
+        because: [
+          'The gene is unharmed: zap the blue protein and amber comes straight back. The zap only removed protein, and only for 3 lifetimes.',
+          'Each protein lasts about one lifetime, and the state holds far longer than that. The blue you see is made afresh all the time.',
+          'Yes. Each protein shuts the other\'s gene. With blue high the amber gene stays shut, so nothing holds blue down. The loop keeps itself going.'
+        ]
+      },
       explore: { title: 'Switches made of genes' },
       level: 'Upper-division',
       law: 'du/dt = α/(1 + vⁿ) − u',
@@ -990,7 +1029,7 @@
       { key: 'd', label: 'Ratio of the spreading rates d', plain: 'How much faster the fuel spreads', lvl: 1, min: 1, max: 60, hardMax: 100, step: 0.5, value: 30, unit: '' },
       { key: 'gamma', label: 'Domain scale γ', plain: 'Size of the sheet', lvl: 1, min: 50, max: 600, hardMin: 20, hardMax: 2000, step: 10, value: 200, unit: '' },
       { key: 'b', label: 'Feed of the fuel, b', plain: 'Feed of fuel', lvl: 2, min: 0.5, max: 1.6, hardMin: 0.3, hardMax: 2, step: 0.02, value: 0.9, unit: '' },
-      { key: 'seed', label: 'Start again', lvl: 1, type: 'button' },
+      { key: 'again', label: 'Start again', lvl: 1, type: 'button' },
       { key: 'start', label: 'Start from', lvl: 2, type: 'select', value: 'noise', options: [
         { value: 'noise', label: 'Random noise' },
         { value: 'poke', label: 'One poke in the middle' },
@@ -1263,7 +1302,7 @@
     function reset(p) {
       readParams(p);
       st.start = p.start === 'poke' || p.start === 'stripe' ? p.start : 'noise';
-      st.clicks = p.seed | 0;
+      st.clicks = p.again | 0;
       st.showV = !!p.showV;
       theory();
       seed();
@@ -1279,7 +1318,7 @@
         // the last of the noise away. A real mix is never that even, so a change of setting stirs 1 % of noise back in.
         if (st.max - st.min < 1e-3) for (i = 0; i < NN; i++) { u[i] *= 1 + 0.01 * (2 * Math.random() - 1); v[i] *= 1 + 0.01 * (2 * Math.random() - 1); }
       }
-      if (start !== st.start || (p.seed | 0) !== st.clicks) { st.start = start; st.clicks = p.seed | 0; seed(); }
+      if (start !== st.start || (p.again | 0) !== st.clicks) { st.start = start; st.clicks = p.again | 0; seed(); }
       if (!!p.showV !== st.showV) { st.showV = !!p.showV; st.snap = true; st.labelClock = 0; }
       if (!(dt > 0)) { render(0); return; }
       st.acc += dt * RATE / DELTA;
@@ -1314,6 +1353,47 @@
       },
       notYet: 'This chemistry shows how stripes can form. It cannot say why a zebra ended up with them at all.',
       notYetAt: 48,
+      tasks: [
+        // Anchor and scale. The fastest ripple's wavelength is 2π/k_m with k_m² ∝ γ, so it goes as 1/√γ exactly:
+        // 0.99 at γ = 200 (readout, d = 30, b = 0.9), 1.99 at γ = 50 (a quarter: twice), 0.66 at γ = 450 (nine
+        // quarters: two thirds). The number asked is the linear-theory one, not the measured pattern, which is 10 to
+        // 15 % shorter and still forming. The screen shows it only for the γ that is set.
+        // No boundary task: the natural one, a pattern at the lowest d, does not play. Close to d_c nothing grows in
+        // 150 s (d = 7.5 at b = 0.78 or 0.80, d = 8 at b = 0.84: contrast still 0.00), and further above d_c it is
+        // the quest's own step.
+        { text: 'At d = 30, b = 0.9 and γ = 200 the fastest ripple has wavelength 0.99. Change only the domain scale γ, as below: what wavelength now?',
+          hint: 'γ grows as the side of the sheet squared, and the sheet is always 4 units wide here. Ask what that does to a spacing the chemistry fixes.',
+          guess: { tol: 0.1,
+            value: function () { var l = predicted(); return l === l ? l : null; },
+            from: { d: 30, gamma: 200, b: 0.9 },
+            then: [{ d: 30, gamma: 50, b: 0.9 }, { d: 30, gamma: 450, b: 0.9 }],
+            how: 'The real spacing is fixed and γ goes as the sheet\'s side squared. In sheet units wavelength goes as 1/√γ: a quarter of γ, twice 0.99; nine quarters, two thirds.',
+            wrong: [
+              // In step with 1/γ where the law has 1/√γ: λ·√(200/γ) is 0.99 × 200/γ.
+              { value: function () { var l = predicted(); return l === l && st.gamma !== 200 ? l * Math.sqrt(200 / st.gamma) : null; },
+                say: 'That takes the wavelength as one over γ. γ counts area, not length: the sheet\'s side goes as √γ, and so does the number of ripples across it.' },
+              // The wavelength at γ = 200 again: λ·√(γ/200).
+              { value: function () { var l = predicted(); return l === l && st.gamma !== 200 ? l * Math.sqrt(st.gamma / 200) : null; },
+                say: 'In real units the spacing does stay the same. But lengths here are in sheet units, and γ has changed the size of the sheet.' }
+            ] } }
+      ],
+      // Sweep: the fastest ripple (row 2) is a result. Contrast (row 3) is still growing 4 s into a run.
+      sweep: { rows: [2] },
+      // Numbers: readout at the defaults, "unstable: d = 30.0 > d_c = 8.57"; at d = 5, "stable: d = 5.0 < d_c = 8.57".
+      why: {
+        q: 'With the fuel spreading 30 times faster than the activator (d = 30), the even mix breaks into spots. At d = 5 it stays even. Why does fast fuel make spots?',
+        options: [
+          'The two chemicals repel and separate, like oil and water',
+          'Each spot drains fuel from a wide ring, starving new spots nearby',
+          'The starting noise already holds the spots; they simply grow'
+        ],
+        answer: 1,
+        because: [
+          'They do not repel: the activator feeds on the fuel. Where a spot stands, the fuel has been eaten low, not pushed away.',
+          'Yes. A bump of u feeds itself, and fast fuel flows in from far around. That ring is left too poor for another spot, which sets the spacing.',
+          'The noise only starts it. Press Start again: the spots land elsewhere, at the same spacing. And at d = 5 the same noise fades away.'
+        ]
+      },
       explore: { start: { d: 4 } },
       level: 'Upper-division',
       law: 'u_t = ∇²u + γ(a − u + u²v)',
@@ -1446,7 +1526,7 @@
         else if (th.turing) flat = th.boxMax > 0 ? 'unstable: d = ' + fmt(st.d, 1) + ' > d_c = ' + fmt(th.dc, 2) : 'd > d_c = ' + fmt(th.dc, 2) + ', but no ripple fits the box';
         else flat = 'stable: d = ' + fmt(st.d, 1) + ' < d_c = ' + fmt(th.dc, 2);
         return [
-          ['Shape', st.shape],
+          ['Shape', st.shape === 'flat' ? 'uniform' : st.shape],
           ['Even mix', flat],
           ['Wavelength: fastest ripple, pattern', (lp === lp ? fmt(lp, 2) : 'none') + ', ' + (lm === lm ? fmt(lm, 2) : 'none yet')],
           ['Contrast (max − min of u)', fmt(st.max - st.min, 2)],
@@ -1525,7 +1605,7 @@
         tryIt: [
           'Defaults (d = 30, γ = 200, b = 0.9). Once the spots have formed, tick "Show the fuel v". Expected: spots appear within about 5 s and fill the sheet. The readout says unstable, d = 30 > d_c = 8.57; fastest ripple 0.99, pattern 0.95 at first, settling near 0.87 as more spots squeeze in. With the fuel shown, every spot of u is a hole in v: the activator has eaten the fuel there.',
           'Slide d down to 5. Then set d = 11 and press Start again. Expected: at d = 5 the spots fade within about 4 s and the contrast falls to 0.00: below d_c the even mix is stable. At d = 11 growth is slow this close to d_c. Spots and stripes mix at first; after a minute or two the sheet shows stripes, contrast about 0.9.',
-          'At d = 30 set γ = 50, then 600, pressing Start again each time. Expected: about 2 wavelengths across the sheet at 50 and about 8 at 600. The fastest ripple goes from 1.99 to 0.57 and the pattern from about 1.7 to 0.5: wavelength falls as 1/√γ.',
+          'At d = 30 set γ = 100, then 600, pressing Start again each time. Expected: about 3 wavelengths across the sheet at 100 and about 8 at 600. A larger γ is a bigger sheet, and it grows more spots, not bigger ones.',
           'At d = 30 and γ = 200 set b = 1.6 and press Start again. Afterwards set b = 0.6, d = 1, γ = 50. Expected: with b = 1.6, d_c rises to 20.9 and within 15 s the sheet makes stripes, wavelength 0.80 against 0.78 for the fastest ripple. With the second setting the whole sheet rises and falls together within a few seconds, u between 0.3 and 2.5, contrast 0.00.'
         ],
         facts: [
@@ -1599,7 +1679,8 @@
       hCount: 0, hHead: 0, labelClock: 0, flux: [0, 0], next: [0, 0], lamp: 0,
       // The visitor's own zaps. qOK: the weakest that sent a signal. qFail: the strongest too-weak one that sent none.
       qPend: false, qWeak: false, qT0: -1, qAmp: 0, qOK: Infinity, qFail: 0, qDiam: -1, qFast: false, qThickT: -1, qUp: false,
-      msg: '', msgT: 0                      // why a zap sent nothing: shown in the scene for four seconds
+      msg: '', msgT: 0,                     // why a zap sent nothing: shown in the scene for four seconds
+      sndA: false, sndB: false              // sound: the spike now at gate A, at gate B, has had its click
     };
     // scene handles
     var axon, colArr, pillars = [], plugs = [], balls = [], naBeads, kBeads, gateBars = [], lampMat;
@@ -1740,6 +1821,13 @@
       if (!up && st.qPend && st.T - st.qT0 > 2 && stretchClear()) questClose();
       // the thick fibre: a spike that left the sleeve at full thickness has been timed from A to B
       if (st.qThickT >= 0 && st.diam >= 0.9 && st.speed > 15 && st.tB - st.tGate >= st.qThickT) st.qFast = true;
+    }
+
+    // The checked task times one spike on the plain, rested fibre: why a set-up cannot be used for it, or null.
+    function taskBlocked(p) {
+      return p.ttx || p.tea ? 'Untick TTX and TEA: this task is about the plain fibre.'
+        : num(p.I, 0) > 0 ? 'Set Steady injected current to 0, so that only your zap fires the fibre.'
+          : num(p.pulse, 15) < restThreshold(clamp(num(p.diam, 0.5), 0.05, 2)) + 2 ? 'Raise Strength of the pulse: this zap may be too weak to send a spike.' : null;
     }
 
     function readParams(p) {
@@ -1893,6 +1981,54 @@
         after: 1
       },
       notYet: 'Our fibre is bare. Real nerves wrapped in a fatty coat send signals many times faster, by a trick this model leaves out.',
+      tasks: [
+        // Run form: the learner picks the diameter, locks in, then zaps; the speed is timed from A to B by that run.
+        // Measured on this island with a zap of 15: 5.6 m/s at 0.1 mm, 7.9 at 0.2, 8.9 at 0.25, 12.6 at 0.5, 17.8 at
+        // 1 mm: the square-root law holds to 1 %. A diameter within a factor 1.4 of 0.5 mm is refused: there the
+        // anchor's own 12.6 m/s would pass (10.5 m/s at 0.35 mm, 14.9 at 0.7 mm are the nearest allowed).
+        // No boundary task: the thresholds here (weakest zap, weakest steady current) are what the quest and the
+        // Try-it lines already ask for, one slider each.
+        { text: 'At 0.5 mm a spike runs from A to B at 12.6 m/s. Choose a much thicker or thinner Axon diameter, predict the speed, lock in, then press Zap.',
+          hint: 'The core that carries current ahead grows as the diameter squared, the membrane to charge only as the diameter. Speed squared follows their ratio.',
+          at: { diam: 1, pulse: 15, I: 0, ttx: false, tea: false },
+          guess: { unit: 'm/s', tol: 0.1,
+            value: function () { return st.speed === st.speed ? st.speed : null; },
+            how: 'Speed goes as the square root of the diameter: twice as thick, 1.41 times as fast. From 12.6 m/s: 17.8 m/s at 1 mm, 8.9 m/s at 0.25 mm.',
+            wrong: [
+              // In step with the diameter: v·(d/0.5) where the law has √(d/0.5), from the speed this run measured.
+              { value: function () { return st.speed === st.speed ? st.speed * Math.sqrt(st.diam / 0.5) : null; },
+                say: 'That is speed in step with diameter. On a bare fibre it grows more slowly: four times the diameter gives twice the speed.' },
+              // The anchor's speed again.
+              { value: function () { return st.speed === st.speed ? st.speed / Math.sqrt(st.diam / 0.5) : null; },
+                say: 'That is the speed at 0.5 mm again. A wider core passes current ahead more easily: a thicker fibre is faster, a thinner one slower.' }
+            ],
+            ready: function (p) { return taskBlocked(p) || (p.diam > 0.355 && p.diam < 0.695 ? 'That is too close to 0.5 mm to tell. Set Axon diameter to 0.35 mm or less, or to 0.7 mm or more.' : null); },
+            none: function (p) { return taskBlocked(p); } } }
+      ],
+      // Numbers: zaps of 12, 15 and 30 at 0.5 mm each give a peak of +37.9 mV at the white ring (rest −65 mV, so
+      // 103 mV tall) and 12.6 m/s; a zap of 8 leaves the ring at −65 mV.
+      why: {
+        q: 'A zap of 15 sends a spike that peaks at +38 mV, about 100 mV above rest. A zap of 30 sends one exactly as tall. Why not a bigger spike?',
+        options: [
+          'The zap only triggers it; each patch of membrane redraws the spike',
+          'The voltage can never rise past the sodium battery, +50 mV',
+          'The zap\'s own charge runs along, and the fibre caps it'
+        ],
+        answer: 0,
+        because: [
+          'Yes. Past threshold, sodium flowing in opens more sodium gates, until they shut. Every patch does this from its own batteries, so the height is the membrane\'s.',
+          'True, +50 mV is a ceiling. But a ceiling alone would not make every spike rise that far: the self-feeding sodium entry does.',
+          'The zap\'s own charge fades close to the sleeve: a zap of 8 sends nothing at all. What runs along is made afresh at each patch.'
+        ]
+      },
+      // A click as a spike passes ring A and a higher one as it passes ring B (the voltage there rises through −20 mV:
+      // st.upA, st.upB, the flags the speed is timed with). The gap between the two is the travel time over the 40 mm,
+      // slowed 1000 times like the scene: 3.2 s at 0.5 mm, 2.2 s at 1 mm. Repeated firing gives the pair again and again.
+      sound: function (p, s) {
+        if (st.upA !== st.sndA) { st.sndA = st.upA; if (st.upA) s.tick(880, 0.6); }
+        if (st.upB !== st.sndB) { st.sndB = st.upB; if (st.upB) s.tick(1320, 0.6); }
+      },
+      soundNote: 'A click as a spike passes ring A, a higher click at ring B. The gap between them is the travel time.',
       explore: { title: 'How a nerve fires', start: { pulse: 5 } },
       level: 'Upper-division',
       law: 'I_Na = g_Na·m³h·(V − E_Na),  I_K = g_K·n⁴·(V − E_K)',
@@ -2086,11 +2222,13 @@
           stroke(ctx, ax.x0, ax.Y(EK), ax.x1, ax.Y(EK), rgba(C.violet, 0.5), 1, [3, 3]);
           note(ctx, 'E_Na', ax.x0 + 5, ax.Y(ENA) + 8, css(C.amber));
           note(ctx, 'E_K', ax.x0 + 5, ax.Y(EK) - 7, css(C.violet));
-          var gates = [[hM, C.amber], [hH, C.coral], [hN, C.violet]];
+          var gates = [[hM, C.amber], [hH, C.coral], [hN, C.violet]], tagY = [];
           for (i = 0; i < 3; i++) {
             n = unroll(gates[i][0]);
             for (var k = 0; k < n; k++) py[k] = -90 + 150 * py[k];
             if (n > 1) PW.plotLine(ctx, ax, px.subarray(0, n), py.subarray(0, n), rgba(gates[i][1], 0.85), 1);
+            // Each gate's letter at its newest end: m and h share a colour under red-green colour blindness.
+            if (n > 1) note(ctx, 'mhn'.charAt(i), Math.min(ax.X(px[n - 1]), ax.x1) - 3, endTagY(tagY, ax.Y(py[n - 1]) - 6), css(gates[i][1]), 'right');
           }
           n = unroll(hV);
           if (n > 1) PW.plotLine(ctx, ax, px.subarray(0, n), py.subarray(0, n), TEXT, 2);
@@ -2131,7 +2269,7 @@
           'Press Zap with strength 15. Then set strength 8 and zap again. Expected: at 15 a spike about 100 mV tall runs down the axon and passes from A to B at 12.6 m/s. Peak currents are about 810 µA/cm² of sodium in and 840 of potassium out. At 8 the sleeve flickers pale and nothing travels.',
           'Raise the steady current step by step, with the diameter at 0.5 mm. Expected: nothing below 4 µA/cm², one spike and then silence from 4 to 9.5, and repeated firing from 10: about 51 spikes per second at 10 and 76 at 20.',
           'Tick TTX and zap at 30. Then untick it and tick TEA. Expected: with TTX there is no spike, state "blocked". With TEA, in this model, the whole axon fires at once after about 3 s and then stays near 0 mV, because nothing is left to pull the voltage back down.',
-          'Diameter 0.25 mm, zap. Press Restart, set 1 mm and zap again. Expected: 8.9 m/s, then 17.8 m/s. Four times the diameter doubles the speed.'
+          'Diameter 0.25 mm, zap. Press Restart, set 1 mm and zap again. Expected: the thick fibre is the faster one, but nowhere near four times faster. A wide core passes current ahead more easily, and it also has more membrane to charge.'
         ],
         facts: [
           'Alan Hodgkin and Andrew Huxley published the model in 1952 and shared the 1963 Nobel Prize in Physiology or Medicine with John Eccles.',

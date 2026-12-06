@@ -17,12 +17,7 @@
   var FONT = '11px Inter, system-ui, sans-serif';
 
   function box(w, h, d, material) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); }
-  function fmt(x, d) {
-    if (x !== x) return '–';
-    if (!isFinite(x)) return x > 0 ? '∞' : '-∞';
-    var s = x.toFixed(d === undefined ? 2 : d);
-    return parseFloat(s) === 0 ? s.replace('-', '') : s;
-  }
+  var fmt = PW.fmt;
   function signed(x, d) { var s = fmt(x, d); return (x > 0 && parseFloat(s) !== 0 ? '+' : '') + s; }
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function num(v, fallback) { v = Number(v); return isFinite(v) ? v : fallback; }
@@ -32,7 +27,7 @@
     controls.forEach(function (c) { o[c.key] = c.type === 'button' ? 0 : c.value; });
     return o;
   }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
 
   // A label placed in one call.
@@ -113,7 +108,7 @@
 
     var controls = [
       { key: 'U', label: 'Wind speed U', plain: 'Wind speed', lvl: 1, min: 0.5, max: 3, step: 0.1, value: 1.5, unit: 'm/s' },
-      { key: 'gamma', label: 'Circulation Γ (spin)', plain: 'Spin', lvl: 1, min: -12, max: 12, step: 0.5, value: 6, unit: 'm²/s' },
+      { key: 'gamma', label: 'Circulation Γ (spin)', plain: 'Spin rate', lvl: 1, min: -12, max: 12, step: 0.5, value: 6, unit: 'm²/s' },
       { key: 'press', label: 'Show surface pressure', lvl: 2, type: 'toggle', value: true }
     ];
 
@@ -292,6 +287,13 @@
       drawStatics(U, G, !!p.press);
     }
 
+    // For the tasks: the lift the readout prints, and whether its "Stagnation points" row reads "off the surface".
+    function liftOf(p) { return RHO * clamp(num(p && p.U, s.U), 0.2, 6) * clamp(num(p && p.gamma, s.G), -30, 30); }
+    function ringTrapped(p) {
+      var U = clamp(num(p && p.U, s.U), 0.2, 6), G = clamp(num(p && p.gamma, s.G), -30, 30);
+      return Math.abs(G / (2 * TAU * U * A)) > 1.0005;
+    }
+
     PW.addStation({
       n: 17,
       title: 'Ideal flow and lift',
@@ -303,7 +305,7 @@
       controls: controls,
       readoutCore: 2,
       quest: [
-        { ask: 'Slide Spin through zero to the other side.',
+        { ask: 'Slide Spin rate through zero to the other side.',
           done: function () { return s.G < 0; },
           win: 'Reverse the spin and the push reverses too: the lift now points down.' },
         { ask: 'Now make the lift point up again and push it above 30.',
@@ -317,6 +319,52 @@
         after: 1
       },
       notYet: 'Real air also pushes a spinning ball backward and leaves swirls behind it. What is missing from this perfectly smooth air?',
+      tasks: [
+        // Anchor and scale. The anchor is the default (1.5 m/s, 6 m²/s: 10.8 N/m on the readout). Each set-up changes
+        // one factor of L′ = ρUΓ: a third of the wind (3.6), half as much spin again (16.2), twice the wind (21.6).
+        // The readout shows the lift of the present set-up only, and the graph is C_p, so no answer is on screen.
+        // A third of the wind comes first: "double U" is Try-it 4, and there the speed-squared rule is furthest off (1.2).
+        { text: 'At 1.5 m/s and Γ = 6 m²/s the lift is 10.8 N/m. Change one thing, as below: what is the lift now?',
+          hint: 'Lift = ρ · U · Γ. Ask what the change does to each part.',
+          guess: { unit: 'N/m', tol: 0.1,
+                   value: function (p) { return Math.abs(liftOf(p)); },
+                   from: { U: 1.5, gamma: 6 },
+                   then: [{ U: 0.5, gamma: 6 }, { U: 1.5, gamma: 9 }, { U: 3, gamma: 6 }],
+                   how: 'Lift goes as wind speed times circulation, each counted once. A third of the speed: a third of 10.8 N/m. Half as much circulation again: 16.2 N/m. Twice the speed: twice.',
+                   wrong: [
+                     // The wing rule, speed squared: (U/1.5)² where this island has U/1.5.
+                     { value: function (p) { var U = clamp(num(p && p.U, s.U), 0.2, 6); return U === 1.5 ? null : Math.abs(liftOf(p)) * U / 1.5; },
+                       say: 'That is the rule for a wing held at a fixed angle: lift as speed squared. Here the circulation is fixed, so the speed counts once.' }
+                   ] } },
+        // Challenge. More wind adds lift but puts the stagnation point back on the surface (it leaves when
+        // |Γ| > 4πUa = 11.31·U). Swept: every slider step, 26 wind speeds × 49 circulations = 1274 set-ups, read from
+        // this island's readout; 90 have the point off the surface. Most lift among them: 14.4 N/m at 1.0 m/s and
+        // Γ = ±12; then 13.8 (1.0, ±11.5), 13.0 (0.9, ±12), 12.4 (0.9, ±11.5): eight set-ups pass 12, none with one
+        // slider moved from the defaults (the best of those is 3.6 N/m at 0.5 m/s).
+        // The flow is steady, so the number is there at once: the engine counts it when it has stood still for half a second.
+        { text: 'Get more than 12 N/m of lift, up or down, while the "Stagnation points" row reads "off the surface": a ring of air is then trapped round the cylinder.',
+          hint: 'More spin frees the white dot from the surface; more wind puts it back. Lift needs both.',
+          at: { U: 1, gamma: 12 },
+          score: { unit: 'N/m', better: 'high', best: 14.4, goal: 12,
+                   value: function (p) { return ringTrapped(p) ? Math.abs(liftOf(p)) : null; },
+                   none: function (p) { return ringTrapped(p) ? null : 'The air still stops on the cylinder, so no ring is trapped: this set-up does not count.'; } } }
+      ],
+      // Anchored at the default set-up. The 1 % is this island's own C_p (pressure counted from the pressure far away,
+      // as C_p does), summed over each half with the weight sin θ: the bottom half gives 1.2 % of the lift, the top 98.8 %.
+      why: {
+        q: 'At a wind of 1.5 m/s and a spin of 6 m²/s, the cylinder is lifted by 10.8 N/m. What lifts it?',
+        options: [
+          'The wind pushes up on the underside of the cylinder',
+          'Fast air over the top has low pressure: it sucks upward',
+          'The spinning surface grips the air and climbs on it'
+        ],
+        answer: 1,
+        because: [
+          'Barely: counted from the pressure far away, the underside gives about 1 % of the lift. Nearly all of it is suction on the top, where the air is fastest.',
+          'Yes. The spin speeds the air over the top, and fast air has low pressure. The long coral arrows on top show that suction: it is the lift.',
+          'It is not grip: this ideal air has no friction, so nothing can grip it, and the drag is exactly zero. All the force is pressure on the surface.'
+        ]
+      },
       explore: { title: 'Spin makes lift' },
       build: function (g) {
         // Stand, motor and axle, all behind the flow plane.
@@ -701,6 +749,27 @@
       },
       notYet: 'Water freezes and boils just as suddenly. But molecules are not tiles that point up or down, so what makes them agree?',
       notYetAt: 33,
+      // No tasks. No prediction: the law here is m ∝ (T_c − T)^(1/8) and Onsager's formula, neither a ratio to work
+      // in the head, and the board itself is a noisy sample. No boundary: the one threshold, T_c, is the quest.
+      // The why is anchored at T = 2, h = 0: three runs of 10 s gave m = +0.916, +0.925, +0.915 (Onsager 0.911), and
+      // the card's thermometer said 4 % of tiles in the minority; one run at T = 1.5 ended at −0.987, the other colour.
+      why: {
+        q: 'At T = 2 with no outside field, the magnetisation settles near 0.91: about 19 tiles in 20 show one colour. The rules treat both colours alike. Why does one win?',
+        options: [
+          'Cold tiles stop flipping, so the board freezes',
+          'Agreeing neighbours have lower energy than disagreeing ones',
+          'A chance lead grows: the majority pulls its neighbours over'
+        ],
+        answer: 2,
+        because: [
+          'It is not freezing: at T = 2 tiles still flip all the time, and a frozen scramble would stay half and half. Something makes one colour grow.',
+          'True, but that holds at every temperature, also at 3.5 where neither colour wins. And it favours neither colour. What tips the balance?',
+          'Yes. Below T_c agreement beats the shaking: a leading patch pulls its neighbours over and grows. Which colour wins is chance: scramble and it may be the other.'
+        ]
+      },
+      // Sweep: "Magnetisation per spin, now" (row 1) and "Energy per spin" (row 3) are one moment of a board that
+      // is still moving 4 s into a run, not results.
+      sweep: { rows: [0, 2, 4] },
       explore: { title: 'Tiny magnets', start: { T: 3.5 } },
       build: function (g) {
         var cz = -0.2, half = W / 2;
@@ -1018,6 +1087,12 @@
     }
 
     function reset(p) { ph = 0; draw(p); }
+    // The number of the "Radiated power" row: p₀²·(f / 0.6 Hz)⁴.
+    function powerOf(p) {
+      p = p || defaults(controls);
+      var f = clamp(num(p.f, F_DEF), 0.02, 5), p0 = clamp(num(p.p0, 1), 0, 10);
+      return p0 * p0 * Math.pow(f / F_DEF, 4);
+    }
 
     PW.addStation({
       n: 19,
@@ -1044,6 +1119,22 @@
       },
       notYet: 'An electron circling in an atom is a shaken charge too. Why does it not shine its energy away and fall in?',
       notYetAt: 24,
+      // No tasks. A prediction on the strength (P ∝ p₀²) was dropped by the checker: the strength is a side control
+      // here, Try-it 4 does that very change, and the law is in the card head. The frequency law (ω⁴) is on the graph.
+      why: {
+        q: 'The waves leave sideways, and none go out along the line the charges move on. Why none along that line?',
+        options: [
+          'A wave\'s field points across its travel; end-on, nothing moves across',
+          'Along that line the fields of the two charges cancel',
+          'The field along that line fades too fast to travel far'
+        ],
+        answer: 0,
+        because: [
+          'Yes. The part of the field that travels points across its travel. Seen from along the line, the charges only come and go: no sideways motion, so no wave.',
+          'They do not cancel there: close to the charges the field on that line is the strongest of all, twice the sideways one. It just does not travel.',
+          'True, and the arrows show it, but it is not the reason. The part that fades slowly is the part that points across the travel, and end-on there is none.'
+        ]
+      },
       explore: { title: 'Making light' },
       build: function (g) {
         // Arrow sites on rings around the dipole.
@@ -1144,7 +1235,7 @@
         var kr = k * EDGE;
         return [
           ['Wavelength λ = c/f', fmt(C0 / f, 2) + ' m'],
-          ['Radiated power', fmt(p0 * p0 * Math.pow(f / F_DEF, 4), 2) + ' × the default'],
+          ['Radiated power', fmt(powerOf(p), 2) + ' × the default'],
           ['k·r at the outer ring', fmt(kr, 1) + (kr > 6 ? ' (far zone)' : kr > 3 ? ' (nearly far zone)' : ' (still near zone)')],
           ['Far term ÷ near term at 3 m', fmt(Math.pow(k * R_PROBE, 2), 1)],
           ['Speed of light here', '3 m/s']
@@ -1451,6 +1542,37 @@
       },
       notYet: 'In quantum physics a particle is a wave like this. Left alone, does it stay narrow or spread as time passes?',
       notYetAt: 23,
+      tasks: [
+        // Anchor and scale. The anchor is the default Gaussian (0.6 m: Δk = 0.833 rad/m on the readout). Each set-up
+        // changes the width alone: twice (0.417), a third (2.500), half (1.667), read from the same row. Half comes
+        // last: it is Try-it 1 and the premise of the why.
+        { text: 'A Gaussian packet 0.6 m wide has Δk = 0.833 rad/m. Change only its width, as below: what is Δk now?',
+          hint: 'For a Gaussian packet, Δx times Δk stays the same. Ask what the change does to Δx.',
+          guess: { unit: 'rad/m', tol: 0.1,
+                   value: function (p) { if (p && bars) compute(p); return st.shape === 'gauss' ? st.dk : null; },
+                   from: { shape: 'gauss', width: 0.6 },
+                   then: [{ shape: 'gauss', width: 1.2 }, { shape: 'gauss', width: 0.2 }, { shape: 'gauss', width: 0.3 }],
+                   how: 'For a Gaussian packet Δx · Δk = 0.5 at any width. Twice the width: half the Δk, 0.417 rad/m. A third of the width: three times 0.833. Half the width: twice.',
+                   wrong: [
+                     // Δk in step with the width: (a/0.6) where the law has 0.6/a.
+                     { value: function (p) { if (p && bars) compute(p); return st.shape !== 'gauss' || st.a === 0.6 ? null : st.dk * (st.a / 0.6) * (st.a / 0.6); },
+                       say: 'That narrows the bars along with the wave. It goes the other way: half the width, twice the spread.' }
+                   ] } }
+      ],
+      why: {
+        q: 'Squeeze the Gaussian packet from 0.6 m to 0.3 m and Δk doubles, from 0.833 to 1.667 rad/m. Why does a narrower wave need a wider spread of pure waves?',
+        options: [
+          'Finding where the wave is disturbs its wavenumber',
+          'Squeezing winds the wave tighter, so wavenumbers rise',
+          'Pure waves are endless; cancelling them outside takes many'
+        ],
+        answer: 2,
+        because: [
+          'Nothing is measured or disturbed here. This is one fixed wave and the list of pure waves that build it. The trade-off is in the wave itself.',
+          'The winding did not change: k₀ sets it, and the bars stay centred on k₀. They spread to both sides, to lower wavenumbers as well as higher.',
+          'Yes. Each pure wave fills all space. To add up to nothing outside a short stretch they must cancel there, and that takes many different wavenumbers.'
+        ]
+      },
       explore: { title: 'Squeezing a wave' },
       build: function (g) {
         var i, x, dark = PW.mat(C.ink, { rough: 0.9 }), frameMat = PW.mat(C.slate, { rough: 0.7 });

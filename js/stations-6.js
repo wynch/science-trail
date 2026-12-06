@@ -27,7 +27,7 @@
     controls.forEach(function (c) { o[c.key] = c.value; });
     return o;
   }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function basic(hex, opacity) {
     var o = { color: hex };
@@ -122,6 +122,7 @@
       { name: 'D', x: -0.5, t: 4.5, hex: C.violet }
     ];
     var s = { beta: NaN, g: 1, T: 0 };
+    var heard = { home: -1, trav: -1 };   // sound: the last whole second each twin's clock has shown
     var board, grid, sim, axT, axX, labT, labX, ticks, tickLab = [], evMesh = [], evLab = [], caption;
     var twinGroup, legOut, legBack, beadH, beadT, tickT, countH, countT;
     var nowGroup, nowR, nowM, nowRL, nowML;
@@ -293,6 +294,33 @@
       },
       notYet: 'Clocks run slow near heavy things too, even standing still. This flat map has no gravity, so it cannot say why.',
       notYetAt: 22,
+      // No tasks. No prediction: the traveller's time is 6.4·√(1 − β²), a formula to plug a speed into, not a scaling
+      // from one case. No boundary: the one threshold on the board (B and C swap order at β = 0.5) is a Try-it already.
+      // The why is anchored at the default speed: the readout's first row reads 6.40 s, 5.12 s.
+      why: {
+        q: 'At 0.6 c the home clock shows 6.40 s for the round trip and the traveller\'s shows 5.12 s. Why is it the traveller who ends younger?',
+        options: [
+          'Moving clocks run slow, and the traveller is the one moving',
+          'Only the traveller turns round; that bent path holds less time',
+          'The jolt of the turn-round slows the traveller\'s clock'
+        ],
+        answer: 1,
+        because: [
+          'Only half of it: seen from the ship, home is the one moving, and its clock runs slow too. Speed alone cannot say who ends younger.',
+          'Yes. Home keeps one steady motion; the traveller swaps to another at the turn. Between the same two events the straight path through spacetime holds the most time.',
+          'It is not the jolt: here the turn takes no time and the clock loses nothing in it. The missing 1.28 s builds up evenly along both legs.'
+        ]
+      },
+      // Sound: one click for each whole second a twin's clock passes, at the moments the beads pass the tick marks
+      // on the two worldlines. Home clicks high, the traveller low; the traveller clicks fewer times.
+      sound: function (p, snd) {
+        if (!p || !p.twin) { heard.home = heard.trav = -1; return; }
+        var tb = Math.min(s.T, TRIP), h = Math.floor(tb), tr = Math.floor(tb / s.g);
+        if (heard.home >= 0 && h > heard.home) snd.tick(880, 0.6);
+        if (heard.trav >= 0 && tr > heard.trav) snd.tick(587, 0.6);
+        heard.home = h; heard.trav = tr;
+      },
+      soundNote: 'With Twin trip on, a high click marks each second of the home clock and a lower click each second of the traveller\'s clock.',
       explore: { title: 'Moving clocks', start: { twin: true },
         text: 'The board is a map: place across, time up. The white line is the twin who stays home; the coral line is the twin who flies out and back. Count the ticks: the traveller\'s clock shows fewer. The faster the trip, the fewer ticks.' },
       build: function (g) {
@@ -915,6 +943,53 @@
         of: 6,
         text: 'The pale dashed line is the orbit Newton\'s gravity predicts from the same launch. Far from the hole the two agree. Close in, the real orbit turns and never closes. Newton allows circles at any distance; the real hole does not.'
       },
+      tasks: [
+        // No prediction here. The advance has a clean rule only far from the hole (6πM/L², the weak-field row); on
+        // this map the measured advance is 1.3 times that at the rim and more closer in (1.8 times at the default),
+        // so no ratio argument holds within 10 %.
+        // Boundary: how near to Newton can an orbit on this map get? Newton's oval closes (advance zero). Swept with
+        // this island's own reset and update, L 4.70 to 5.00 in steps of 0.01, starting radius 15 to 20 M in steps of
+        // 0.25 (651 set-ups, up to 90 s each): 229 stay on the map, 138 advance by less than 75°, the least is 66.4°
+        // (L 4.94 from 20 M). From 14 M no L does it: 91° at L 4.5, and wider orbits leave the map.
+        // The advance hangs on L far more than on the starting radius (91° at L 4.5 from 14 M and from 20 M alike);
+        // a larger L needs a start farther out to stay on the map. Checker's own integration, whole slider grid
+        // (radius in steps of 0.5, L in steps of 0.02): wins from 17 M outward only, least 66.4° (L 4.94 from 20 M);
+        // from 14 M the least is 87° (L 4.56).
+        // No tick-box condition: at a winning set-up Newton's oval runs off the map, so the box shows nothing to compare.
+        { text: 'Find an orbit that stays on the map and whose closest point moves on by less than 75° per orbit. In Newton\'s gravity it would not move at all.',
+          hint: 'From 14 M no setting does it. Raise Starting radius towards 20 M, then tune Angular momentum L until the orbit just stays inside the rim.',
+          done: function () { return cls.kind === 'bound' && cls.ra <= s.view && s.adv * DEG < 75; },
+          none: function () {
+            if (s.kind === 'light') return 'A light ray has no orbit to measure. Pick Planet under What moves.';
+            if (cls.kind === 'plunge') return 'This planet falls in: no orbit to measure. Raise Angular momentum L.';
+            if (cls.kind === 'escape' || (cls.kind === 'bound' && cls.ra > s.view)) return 'This orbit leaves the map. Lower Angular momentum L a little.';
+            if (s.adv * DEG >= 75) return 'This orbit turns by more than 75° each lap. Raise Angular momentum L. If it then leaves the map, start farther out.';
+            return '';
+          },
+          at: { kind: 'planet', L: 4.9, r0: 20 },
+          say: 'Even by the rim the real orbit turns about a fifth of a turn each lap. Newton\'s would close on itself. They agree only much farther out than this map goes.' }
+      ],
+      // Sweep: "Clock rate of a static observer" (row 4) is read where the body happens to be 4 s into the run, one
+      // moment of a moving thing, not a result. Row 0 is words. For a planet row 2 (the advance, measured) needs two
+      // closest passes: at least 223 M of the planet's time anywhere on the sliders, and a sweep run is 4 s = 180 M,
+      // so it would give no number at every point. For light row 3 starts with words.
+      sweep: { rows: function () { return s.kind === 'light' ? [1, 2] : [1, 3]; } },      // by the state the readout itself goes by
+      // Anchor: L = 4 from 20 M. 8.2 M is the readout's closest radius; 13.3 M is where the Newton column of this
+      // island's data table comes back to its value at 20 M (13.33).
+      why: {
+        q: 'Launched from 20 M with angular momentum L = 4 (distance times sideways speed), the planet dips to 8.2 M. Newton\'s orbit from the same launch turns back at 13.3 M. Why does the real planet go deeper?',
+        options: [
+          'The planet rolls down the slope of the funnel',
+          'Gravity gets stronger close in, so close passes go deeper',
+          'An extra inward pull grows with sideways speed and wins close in'
+        ],
+        answer: 2,
+        because: [
+          'It is not the funnel: that maps stretched space and is no bowl. What steers the planet is the hill on the graph, which drops away close in.',
+          'True, but Newton\'s orbit has that pull too, and it turns back at 13.3 M. Something Newton lacks must take the planet on down to 8.2 M.',
+          'Yes. Einstein\'s gravity has one more inward pull than Newton\'s. It grows with the sideways speed and rises fastest close in, so the planet turns back later, deeper down.'
+        ]
+      },
       explore: { title: 'Black hole', start: { kind: 'planet', L: 3.6, r0: 20 } },
       tools: {
         // Hill and ball: the curve of the "Effective potential" graph, the ball at the body's present radius,
@@ -1211,7 +1286,7 @@
     var curveE = new Float32Array(NCV), curveT = new Float32Array(NCV);
     var histT = new Float32Array(NH), histX = new Float32Array(NH), clsT = new Float32Array(NH), clsX = new Float32Array(NH);
     var s = { pot: '', E: NaN, V0: NaN, w: NaN, harm: false, om: 2, x0: X_START, k0: 7, tSim: 0, tRun: 0, acc: 0, tEnd: 0,
-      PL: 1, PR: 0, tWall: 1, norm: 1, mean: 0, width: SIG, Tplane: NaN, Tavg: NaN, lastT: NaN, hN: 0, eTop: E_MAX };
+      PL: 1, PR: 0, tWall: 1, norm: 1, mean: 0, width: SIG, Tplane: NaN, Tavg: NaN, lastT: NaN, endPL: NaN, endBall: false, hN: 0, eTop: E_MAX };
     var ribbon, edge, helix, outline, blocks = [], eBar, eLab, vLab;
     // The old model's ghost (island 3): a classical ball with the packet's mass, start, speed and energy.
     var gh, ghLab, GR = 0.17, GZ = 0.45, GSTEM = 1.25;
@@ -1222,7 +1297,7 @@
     var controls = [
       { key: 'pot', label: 'Potential', plain: 'Kind of obstacle', lvl: 1, type: 'select', value: 'barrier', options: [
         { value: 'barrier', label: 'Barrier' },
-        { value: 'step', label: 'Step' },
+        { value: 'step', label: 'Potential step' },
         { value: 'well', label: 'Well' },
         { value: 'double', label: 'Double barrier' },
         { value: 'harmonic', label: 'Harmonic well' }] },
@@ -1324,7 +1399,7 @@
       var E = clamp(p.E, 2, 120), V0 = clamp(p.V0, 1, 120), w = clamp(p.w, 0.05, 2), j, k;
       s.pot = p.pot; s.E = p.E; s.V0 = p.V0; s.w = p.w;
       s.harm = pot === 'harmonic';
-      s.lastT = NaN;
+      s.lastT = NaN; s.endPL = NaN; s.endBall = false;
       if (s.harm) {
         // V = ½ω²x² with ω² = 2V₀/15: at V₀ = 30, ω = 2 and the packet width matches, σ² = ħ/(2mω).
         s.om = Math.sqrt(2 * V0 / 15);
@@ -1410,8 +1485,10 @@
       helix.geometry.attributes.position.needsUpdate = true;
     }
 
+    // The end of a run, kept for the graph's grey dot and for the tasks: the two shares of the packet, and whether
+    // the classical ball of the ghost has ended past the potential.
     function relaunch() {
-      if (!s.harm) s.lastT = s.PR;
+      if (!s.harm) { s.lastT = s.PR; s.endPL = s.PL; s.endBall = ballPasses() && ghostX(s.tSim) > edges[M - 1]; }
       initPacket();
     }
 
@@ -1451,6 +1528,21 @@
       ghostK = k;
       return x;
     }
+    // The ghost's own rule at an edge: the ball goes on only if its energy k₀²/2 is above every height in its way.
+    function ballPasses() {
+      if (s.harm) return false;
+      for (var k = 1; k <= M; k++) if (!(0.5 * s.k0 * s.k0 > vals[k])) return false;
+      return true;
+    }
+    // The plane-wave T of the "Plane-wave theory T(E)" row for another width of the single barrier, by the same
+    // transfer-matrix code: the far edge is moved, read and put back.
+    function tAtWidth(w) {
+      var keep = edges[1];
+      edges[1] = w;
+      var t = transT(clamp(s.E, 2, 120));
+      edges[1] = keep;
+      return t;
+    }
     // Called every frame; with the toggle off it only keeps the group hidden.
     function ghostSync(p) {
       var on = !!p.ghost;
@@ -1488,6 +1580,67 @@
       },
       notYet: 'Shut inside an atom, an electron wave cannot run off. What steady shapes does it settle into?',
       notYetAt: 24,
+      tasks: [
+        // 1. Each further slice multiplies. Two anchors give the rule: at E = 24, V₀ = 30 the "Plane-wave theory T(E)"
+        // row reads 0.154 at 0.4 m and 0.079 at 0.5 m, so 0.1 m more halves it. Then 0.6 m (0.040), 0.8 m (0.010),
+        // 0.7 m (0.020), all read from that row. The packet itself does not follow (its share levels off near 0.11,
+        // its fastest parts being above the wall), so the question is about the plane-wave row and says so.
+        { text: 'At E = 24 and V₀ = 30, "Plane-wave theory T(E)" reads 0.154 for a 0.4 m barrier and 0.079 for 0.5 m. Widen it as below: what does it read now?',
+          hint: 'Compare the two values given: what did the extra 0.1 m do? Ask whether each further 0.1 m takes off the same amount or the same share.',
+          guess: { tol: 0.1,
+            value: function () { return s.pot === 'barrier' && isFinite(s.Tplane) ? s.Tplane : null; },
+            from: { pot: 'barrier', E: 24, V0: 30, w: 0.5 },
+            then: [{ pot: 'barrier', E: 24, V0: 30, w: 0.6 }, { pot: 'barrier', E: 24, V0: 30, w: 0.8 }, { pot: 'barrier', E: 24, V0: 30, w: 0.7 }],
+            how: 'Each 0.1 m of wall shrinks a one-energy wave by the same factor, so T about halves: 0.040, 0.020, 0.010. The packet passes more: its fastest parts clear the wall.',
+            wrong: [
+              // A straight line through the two anchors as the text prints them, to three places: the same amount off
+              // for each 0.1 m (0.079 − 0.075 = 0.004 at 0.6 m, below zero after, where it names nothing).
+              { value: function () {
+                  if (s.pot !== 'barrier') return null;
+                  var a = Math.round(1000 * tAtWidth(0.4)) / 1000, b = Math.round(1000 * tAtWidth(0.5)) / 1000;
+                  var v = b - (a - b) * (clamp(s.w, 0.05, 2) - 0.5) / 0.1;
+                  return v > 1e-9 ? v : null;
+                },
+                say: 'That takes the same amount off for each 0.1 m. Each 0.1 m takes off the same share: about half of what is left.' }
+            ] } },
+        // 2. Boundary of the old model, from the other side than the quest: the ghost's ball gets past (its energy is
+        // above every height in its way), yet more than half of the packet has turned back when the run ends
+        // ("Before …" on the last frame of the run). Runs of this island's own code, each to its end: single barrier
+        // 0.3 m, V₀ = 30: 0.552 back at E = 30.5, 0.542 at 31, 0.521 at 32, 0.459 at 35. Step, V₀ = 30: 0.600 at 30.5,
+        // 0.578 at 31, 0.563 at 32, 0.284 at 35. A deep thin well does it too (depth 60, 0.1 m, E = 9: 0.564).
+        // Far above the top the two models agree (barrier 0.3 m, V₀ = 30, E = 50: 0.199 back).
+        { text: 'Tick "Show the old model". Find a set-up where the classical ball gets past, yet more than half of the packet has turned back when the run ends.',
+          hint: 'First ask when the ball gets past. Then look for where the packet still mostly turns back, and let one whole run finish.',
+          done: function (p) { return !!p && !!p.ghost && !s.harm && s.endBall && s.endPL > 0.5; },
+          none: function (p) {
+            return s.harm ? 'The harmonic well has no wall to get past. Pick another potential.'
+              : !ballPasses() ? 'At these settings the ball bounces back too.'
+                : !(p && p.ghost) ? 'Tick "Show the old model" to see the ball.'
+                  : s.endPL <= 0.5 ? 'In the last run less than half of the packet turned back.' : '';
+          },
+          at: { pot: 'step', E: 30.5, V0: 30, ghost: true },
+          say: 'A ball with energy to spare always gets past. A wave partly turns back at every sudden change in the potential, most of all where its speed changes by a large factor.' }
+      ],
+      // Anchored at the default set-up: the run ends with 0.315 past the barrier, and the "Plane-wave theory T(E)"
+      // row reads 0.295 (packet average 0.316).
+      why: {
+        q: 'With E = 24, below the wall\'s 30, about 0.3 of the packet still gets through the 0.3 m wall. How can it, without the energy to climb over?',
+        options: [
+          'Inside the wall the wave shrinks but does not reach zero',
+          'It briefly borrows the missing energy and climbs over',
+          'Its fastest parts have more energy than the wall'
+        ],
+        answer: 0,
+        because: [
+          'Yes. Inside the wall the wave decays instead of waving. A thin wall ends before it has died away, and what is left travels on.',
+          'Nothing is borrowed: the packet\'s mean energy stays the same through the whole run. The wave goes through the wall, not over it.',
+          'True of some of it, but not the reason: theory for a wave of exactly E = 24, all of it below the wall, still gives 0.295.'
+        ]
+      },
+      // Sweep: "Past …" and "Before …" (rows 0 and 1) are a packet still in flight 4 s into a run, and in the
+      // harmonic well rows 0 to 2 are the swing at one moment. Rows 3 and 4 are results in every mode; row 2 is
+      // "E / V₀" except in the harmonic well.
+      sweep: { rows: function () { return s.harm ? [3, 4] : [2, 3, 4]; } },      // by the state the readout itself goes by
       ghost: {
         of: 3,
         text: 'The pale dashed ball is a classical ball with the packet\'s speed and energy. Far from the wall, or with energy above it, the two travel together. At a higher wall the ball bounces; part of the wave leaks through.'
@@ -1717,7 +1870,7 @@
         tryIt: [
           'Barrier, E = 24, V₀ = 30, width 0.3 m. Expected: the packet splits. About 0.31 gets through although E is below V₀. Plane-wave theory at the mean energy says 0.30, the average over the packet says 0.32.',
           'Same energy, now widen the barrier step by step. Expected: the plane-wave T halves for every extra 0.1 m, because e^(−2κ·0.1) ≈ 0.5 with κ = 3.46 per metre. The packet levels off near 0.11 instead: its fastest parts have energy above the barrier.',
-          'Step, E = 45, V₀ = 30. Expected: about 0.86 goes on and 0.14 turns back, though a classical ball would always go on. On the step the wave moves slower and its corkscrew is stretched.',
+          'Potential step, E = 45, V₀ = 30. Expected: about 0.86 goes on and 0.14 turns back, though a classical ball would always go on. On the step the wave moves slower and its corkscrew is stretched.',
           'Harmonic well at V₀ = 30, then at V₀ = 60. Expected: at 30 the packet swings like a pendulum and keeps its width of 0.50 m; ⟨x⟩ follows the dashed classical curve. At 60 the width pulses twice per swing.'
         ],
         facts: [
@@ -1972,6 +2125,24 @@
       },
       notYet: 'This atom has one electron. Give it many, and why do they not all crowd into the smallest cloud?',
       notYetAt: 30,
+      // No tasks. A prediction of the energy from n was dropped by the checker: the card head prints the law with its
+      // number (−13.6 eV / n²), so the first answer was on screen, and Try-it 2 prints the n = 3 value.
+      // Anchored at the default cloud, 2p (m = 0): the wave is R·cos θ, positive above the nucleus (drawn blue),
+      // negative below (coral), zero on the level plane through it.
+      why: {
+        q: 'The 2p cloud has a blue lobe above and a coral lobe below, with a dark gap between where the electron is almost never found. Yet it is found in both lobes. How?',
+        options: [
+          'It hops across the gap too fast to be caught there',
+          'It is one standing wave, and the gap is its still point',
+          'The dots are chances, and the chance in the gap is zero'
+        ],
+        answer: 1,
+        because: [
+          'It is no dot on a path: nothing here moves from lobe to lobe. Each dot is one place the electron could be found, drawn afresh.',
+          'Yes. The wave is positive in one lobe and negative in the other, so it passes through zero between them, like the still point of a vibrating string.',
+          'True, but it does not say why the chance is zero just there. Something about the wave itself must vanish on that plane.'
+        ]
+      },
       build: function (g) {
         var i;
         // Plinth, a faint z axis through the nucleus, the nucleus itself.

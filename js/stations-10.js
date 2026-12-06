@@ -24,7 +24,7 @@
     controls.forEach(function (c) { o[c.key] = c.type === 'button' ? 0 : c.value; });
     return o;
   }
-  function css(hex) { return PW.css(hex); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function at(parent, obj, x, y, z) { obj.position.set(x, y, z); parent.add(obj); return obj; }
   function text(parent, str, x, y, z, h, color) {
@@ -374,6 +374,38 @@
         miss: 'Many think the balls stop once they land low. They never stop hopping: heat keeps throwing some back up, so both platforms stay filled.', after: 1 },
       notYet: 'This island says where a reaction ends up, but not how long it takes to get there.',
       notYetAt: 35,
+      tasks: [
+        // Anchor and scale on the temperature where K = 1, T = ΔH°/ΔS° (the last readout row). Anchor: the default
+        // −10 kJ/mol and −20 J/(mol·K), 500 K. Set-ups: twice the heat (1000 K), twice the entropy change (250 K),
+        // three times the heat with twice the entropy change (750 K; not "both tripled", whose answer is the anchor's
+        // own 500 K, so that typing 500 three times won). The answer is on the readout only after the lock-in.
+        // No second task: the island's one search over two sliders (B uphill yet in the majority) is its last Try-it.
+        { text: 'With ΔH° = −10 kJ/mol and ΔS° = −20 J/(mol·K), K = 1 at 500 K. For the set-up below, at what temperature is K = 1?',
+          hint: 'K = 1 when ΔG° = 0: the heat ΔH° and the entropy term TΔS° are then equal. Ask what each change does to that temperature.',
+          guess: { unit: 'K', tol: 0.1,
+            value: function () { return s.dS !== 0 && s.dH / s.dS > 0 ? 1000 * s.dH / s.dS : null; },
+            from: { dH: -10, dS: -20 },
+            then: [{ dH: -20, dS: -20 }, { dH: -10, dS: -40 }, { dH: -30, dS: -40 }],
+            how: 'K = 1 where ΔH° = TΔS°, so T = ΔH°/ΔS°. Twice the heat: twice the temperature. Twice the entropy change: half. Three times and twice: 1.5 times, 750 K.',
+            wrong: [
+              // The two changes multiplied where the law divides: 500 K × (ΔH°/−10) × (ΔS°/−20).
+              { value: function () { return 500 * (s.dH / -10) * (s.dS / -20); },
+                say: 'That raises the temperature with the entropy change. A bigger entropy term catches up with the heat sooner: divide by it.' },
+              { value: function () { return 500; },
+                say: 'That is the 500 K of the first set-up. The balance between heat and entropy has moved.' }
+            ] } }
+      ],
+      // Anchored on the default reaction heated to 700 K, where the first readout row predicts 33.5 % of B.
+      // A has e^(20/8.314) = 11 times as many states as B: the scene prints the inverse, "B has 0.09 × as many states as A".
+      // With equal room (ΔS° = 0) the same step at 700 K would leave 84.8 % on B: K/(1 + K) with K = e^(10000/(8.314 × 700)).
+      why: { q: 'With B 10 kJ/mol lower, at 700 K only 33.5 % of the balls sit on B. Why fewer than half on the lower platform?',
+        options: ['Heat lifts the balls, so the upper platform fills first', 'Platform A has more states, about 11 times as many', 'Heat makes the 10 kJ/mol step matter less'],
+        answer: 1,
+        because: [
+          'Heat lifts nothing: balls hop both ways at every temperature. Height alone could never put more than half of them on the upper platform.',
+          'Yes. Heat makes the 10 kJ/mol step count for less, and then the number of states decides. A has 11 times as many, so most balls sit there.',
+          'True, but only half the reason. With equal room B would still hold most balls: 85 % at 700 K, never under half. A offers more states.'
+        ] },
       explore: { title: 'Reactions that stop halfway' },
       // Heat: the temperature on its typed range, and the share at balance on the higher platform, by the island's own K.
       tools: {
@@ -762,6 +794,16 @@
       s.ghost = !!p.ghost;
       if (s.ghost) s.gA = aEnd(s.order, kEq(s.T));
     }
+    // How many times faster the reaction runs 10 K warmer, at the present barrier and temperature (the readout row and task 1).
+    function tenK() { return arrhenius(s.EaCat, s.T + 10) / arrhenius(s.EaCat, s.T); }
+    // The same factor for another barrier at the present temperature (the anchor of task 1).
+    function tenKAt(EakJ) { return arrhenius(EakJ, s.T + 10) / arrhenius(EakJ, s.T); }
+    // Share of A left after a real time tReal (s), by the integrated rate law with the way back: the scene clock runs
+    // T_HALF scene seconds per real half-life, so this is the panel's amber line read at that real time.
+    function leftAfter(tReal) {
+      var ts = tReal * T_HALF / s.half;
+      return s.order === 2 ? lawSecond(ts, rates.kf, rates.kr) : lawFirst(ts, rates.kf, rates.kr);
+    }
     // A count of balls (or pairs) on a ghost mark: two significant digits, one decimal from 10 up.
     function gCount(x) { return x >= 10 ? fmt(x, 1) : sci(x, 1); }
     // Where molecule i rests at time t: it rocks in its well as far as its thermal energy carries it up the slope,
@@ -915,6 +957,55 @@
         miss: 'Many expect a small rise to cost a small wait. Each small rise multiplies the wait again, so it soon runs to years.', after: 1 },
       notYet: 'A cell cannot heat itself to speed things up, so how does it speed one reaction and leave the rest alone?',
       notYetAt: 41,
+      tasks: [
+        // 1. Anchor and scale. The "10 K warmer" factor is e^(Eₐ × c) at a fixed temperature, so whole multiples of the
+        // barrier are whole powers of the factor: no logarithm to take. Anchor 30 kJ/mol at 300 K, 1.47 on the readout;
+        // then 120 (four times: 4.72), 60 (twice: 2.17), 90 (three times: 3.20), all read from the readout row.
+        // The anchor is not the default 75 kJ/mol: from 75 no round multiple fits the slider, and near a factor of 2
+        // "twice the factor" and "the factor squared" are too close to tell apart.
+        { text: 'At 30 kJ/mol and 300 K, 10 K warmer makes the reaction 1.47 times faster. Raise only the barrier, to the height below: how many times faster now?',
+          hint: 'Think of the barrier in slices of 30 kJ/mol. Ask what each further slice does to the factor: add to it, or multiply it?',
+          // tol 0.05: at 60 kJ/mol the adding model gives 1.95 against 2.17, 10 % off, and a typed 2.0 passed at 0.1.
+          // 1.47 multiplied out by hand (2.16, 3.18, 4.67) stays within 1 %.
+          guess: { tol: 0.05,
+            value: function () { return tenK(); },
+            from: { Ea: 30, T: 300, cat: 0 },
+            then: [{ Ea: 120, T: 300, cat: 0 }, { Ea: 60, T: 300, cat: 0 }, { Ea: 90, T: 300, cat: 0 }],
+            how: 'Each 30 kJ/mol of barrier multiplies the factor by 1.47. Twice the barrier: 1.47 × 1.47 ≈ 2.2. Three times: ≈ 3.2. Four times: ≈ 4.7.',
+            // Wrong models, each from the anchor's own factor at this temperature (tenKAt(30)).
+            wrong: [
+              { value: function () { return tenKAt(30) * s.EaCat / 30; },
+                say: 'That scales the factor in step with the barrier: twice the barrier, twice the factor. Too much here: the factor does not follow the barrier in proportion.' },
+              { value: function () { return 1 + (tenKAt(30) - 1) * s.EaCat / 30; },
+                say: 'That adds the extra 0.47 once for each 30 kJ/mol. The extras do not add: they compound.' },
+              { value: function () { return tenKAt(30); },
+                say: 'That is the factor at 30 kJ/mol again. A taller barrier makes the same 10 K count for more.' }
+            ] } },
+        // 2. Boundary: a temperature that keeps the half-life (the readout row) over a year while 5 K warmer does not.
+        // On the slider's 5 K grid that is one setting: at 110 kJ/mol, first order, 275 K (1.7 years; 270 days at
+        // 280 K); second order, 325 K (1.5 years; 300 days at 330 K). A typed temperature (Expert) from 274 to 278 K
+        // also passes, so the text states the 5 K test and does not say "the warmest".
+        { text: 'With a 110 kJ/mol barrier and no catalyst, find a temperature where the real half-life is over a year, but 5 K warmer it is under a year.',
+          done: function () { return s.Ea === 110 && s.low === 0 && s.half > YEAR && halfLife(arrhenius(s.EaCat, s.T + 5, s.order), s.order) <= YEAR; },
+          none: function () {
+            if (s.Ea !== 110) return 'Set Barrier height Eₐ to 110 kJ/mol.';
+            if (s.low > 0) return 'Take the catalyst out: set "Catalyst lowers the barrier by" to 0.';
+            if (!(s.half > YEAR)) return 'Too warm: the half-life is under a year.';
+            return halfLife(arrhenius(s.EaCat, s.T + 5, s.order), s.order) > YEAR ? 'Over a year, and still over a year 5 K warmer. Go warmer.' : '';
+          },
+          at: { Ea: 110, T: 275, cat: 0 },
+          say: 'A few kelvin decide it: 5 K warmer and half of A is gone within the year. Cooling slows a reaction; it never stops it.' }
+      ],
+      // Anchored at the default set-up, where the readout shows 2.64 and a share of 8.7 × 10⁻¹⁴. In a gas at fixed
+      // density the collision rate goes as √T: √(310/300) − 1 = 1.65 %. Heat per molecule goes as T: 3.3 % more.
+      why: { q: 'At 75 kJ/mol and 300 K, 10 K warmer makes the reaction 2.64 times faster. Why so much from so small a rise?',
+        options: ['Far more molecules have enough energy to cross', 'Each molecule has a little more energy to climb with', 'Molecules move faster and try the hill more often'],
+        answer: 0,
+        because: [
+          'Yes. Only the rare molecules with enough energy cross: about 9 in 10¹⁴ here. 10 K more multiplies that share by 2.64; with a taller hill, by more.',
+          'True, but only 3 % more on average, and the average is far below the hill. That alone would hardly change the rate.',
+          'In a real gas collisions do get more frequent, but by under 2 % for 10 K: far from 2.64 times. Here the tries are even held fixed.'
+        ] },
       explore: { text: 'To react, a ball must climb the hill. Few have enough energy, so a taller hill or a colder flask slows things enormously. The balls show the rate, not real paths. A half-life always lasts six seconds here; the real one is printed.' },
       level: 'Second-year university',
       law: 'k = A·e^(−Eₐ/RT)',
@@ -1046,11 +1137,11 @@
         statics(dt > 0 ? dt : 0);
       },
       readout: function () {
-        var E = s.EaCat, T = s.T;
+        var E = s.EaCat;
         return [
           ['Real half-life', fmtTime(s.half) + (s.order === 2 ? ' (the first one)' : '') + '; here it lasts 6 s'],
           ['Share with energy above the barrier', sci(Math.exp(-E / s.RT), 1)],
-          ['10 K warmer', fmt(arrhenius(E, T + 10) / arrhenius(E, T), 2) + ' times faster'],
+          ['10 K warmer', fmt(tenK(), 2) + ' times faster'],
           ['Rate constant k', sci(s.k, 2) + (s.order === 2 ? ' L/(mol·s), with [A]₀ = 1 mol/L; diffusion allows at most about 10¹⁰' : ' s⁻¹')],
           ['Speed-up from the catalyst', s.low > 0 ? sci(Math.exp(s.low / s.RT), 1) + ' times (barrier ' + fmt(E, 0) + ' kJ/mol)' : 'none: no catalyst']
         ];
@@ -1392,7 +1483,7 @@
       setText(labCu, '[Cu²⁺] = ' + conc(cell.cu));
       setText(labZnM, 'zinc: −' + fmt(M_ZN * s.moved, 1) + ' g');
       setText(labCuM, 'copper: +' + fmt(M_CU * s.moved, 1) + ' g');
-      setText(labFlow, s.E < 0.0005 ? 'flat' : !s.closed ? 'circuit open' : s.flow > 0.02 ? 'e⁻ →' : 'e⁻ → a trickle');
+      setText(labFlow, s.E < 0.0005 ? 'battery flat' : !s.closed ? 'circuit open' : s.flow > 0.02 ? 'e⁻ →' : 'e⁻ → a trickle');
     }
 
     function loadAcid(key) {
@@ -1449,6 +1540,41 @@
         miss: 'Many expect the colour to build drop by drop. The acid swallows the base until it runs out; then one drop turns it pink.', after: 1 },
       notYet: 'Your cells run on a kind of battery too: electrons and protons on the move. How do they keep it charged?',
       notYetAt: 43,
+      tasks: [
+        // Anchor and scale on the Nernst step: 29.6 mV (V_DEC) for each factor of ten in Q, circuit open. The number
+        // asked is the loss below E° = 1.100 V, in mV, because a guess is judged by its relative error: on the voltage
+        // itself every answer near 1.1 V would pass. Set-ups: Q = 100 by copper alone (59.2 mV), Q = 100 with both
+        // ions weaker (59.2 mV again: only the ratio counts), Q = 10⁴ (118.3 mV).
+        // No second task: the titration's one threshold is the quest's own leap, and the discharge rate is a made-up law.
+        { text: 'Battery, Run off. With both ions at 1 mol/L the cell reads 1.100 V; copper ten times weaker costs 29.6 mV. How many mV below 1.100 V for the set-up below?',
+          hint: 'The sliders are powers of ten. Count the factors of ten in Q = [Zn²⁺]/[Cu²⁺]: each takes the same step off the voltage.',
+          guess: { unit: 'mV', tol: 0.1,
+            value: function () { return s.demo === 'battery' && !s.closed ? 1000 * (E_STD - nernst(cell.zn, cell.cu)) : null; },
+            // The sliders are log₁₀ of mol/L, so each set-up is named by its concentrations: one short line, not four long items.
+            from: { demo: 'battery', zn: 0, cu: 0, run: false },
+            then: [{ demo: 'battery', zn: 0, cu: -2, run: false, label: 'Zinc ions 1 mol/L, copper ions 0.01 mol/L' },
+              { demo: 'battery', zn: -1, cu: -3, run: false, label: 'Zinc ions 0.1 mol/L, copper ions 0.001 mol/L' },
+              { demo: 'battery', zn: 0, cu: -4, run: false, label: 'Zinc ions 1 mol/L, copper ions 0.0001 mol/L' }],
+            how: 'Each factor of ten in Q = [Zn²⁺]/[Cu²⁺] takes 29.6 mV off. Q = 100 is two factors: 59.2 mV. Q = 10,000 is four: 118.3 mV.',
+            wrong: [
+              // Ten times the loss for each factor of ten, where the law adds one step: 29.6 mV × Q/10.
+              { value: function () { return 100 * V_DEC * cell.zn / cell.cu; },
+                say: 'That multiplies the loss by ten for each factor of ten. Each factor of ten only adds another 29.6 mV.' },
+              // The copper counted alone, as if zinc were still at 1 mol/L.
+              { value: function () { return -1000 * V_DEC * Math.log(cell.cu) / Math.LN10; },
+                say: 'That counts the copper alone. Only the ratio of zinc to copper matters.' }
+            ] } }
+      ],
+      // Anchored on the default acid: pH 4.76 at 12.5 mL and 5.13 at 17.5 mL, where 70.0 % has lost its proton
+      // (ratio 70/30 = 2.3, log₁₀ = 0.37). Explore opens on acetic acid and has the volume slider.
+      why: { q: 'Acetic acid with 12.5 mL of base in reads pH 4.76. Five mL more only lift it to 5.13. Why so little?',
+        options: ['A weak acid reacts slowly, so the base acts late', 'The base is used up by acid that is still left', 'pH follows the ratio of the two forms, which hardly more than doubles'],
+        answer: 2,
+        because: [
+          'Nothing is slow here: every drop reacts at once and in full. At 17.5 mL of the 25 needed, 70 % of the acid has lost its proton.',
+          'True, but only half the reason: it says where the base goes, not where the pH sits. The pH is set by how much of each form there is.',
+          'Yes. pH = pKa + log of the ratio of the two forms. From 12.5 to 17.5 mL the ratio goes from 1 to 2.3, and log 2.3 is only 0.37 of a pH unit.'
+        ] },
       // The Explore opening: the titration, tap closed, no base added yet.
       explore: { title: 'Acids and batteries', start: { demo: 'titration', acid: 'acetic', vol: 0, run: false } },
       level: 'First-year university',
@@ -1738,7 +1864,7 @@
         hood: {
           model: String.raw`Titration: 25 mL of 0.100 mol/L acid with 0.100 mol/L NaOH. The pH is the root of the full charge balance \( [\mathrm{H^+}] + [\mathrm{Na^+}] - K_w/[\mathrm{H^+}] - C_A K_a/(K_a + [\mathrm{H^+}]) = 0 \), with \( K_w = 10^{-14} \), dilution included and pKa 4.76, 7 or 9.25; HCl is taken as fully split. Battery: \( E = 1.10\ \mathrm{V} - 0.02958\ \mathrm{V}\times\log_{10}([\mathrm{Zn^{2+}}]/[\mathrm{Cu^{2+}}]) \), from \( R = 8.314 \), \( F = 96485 \) C/mol, \( n = 2 \), 298.15 K. Running it down uses a made-up law, \( d[\mathrm{Cu^{2+}}]/dt = -G\,E\,c/(c + 0.005) \) with \( G = 0.15 \) mol/(L·s·V), and \( [\mathrm{Zn^{2+}}] + [\mathrm{Cu^{2+}}] \) held fixed.`,
           method: String.raw`No time stepping is needed for the pH: each frame the root is found by 60 bisections between pH −2 and 16, which is exact to rounding because the charge gap falls steadily with pH. The whole curve (201 points) is recomputed when the acid changes. With Run ticked the burette adds 1.5 mL per second up to 50 mL. The cell drains in four sub-steps per frame, each \( c \leftarrow c\,\exp(-G E\,\Delta t/(c + 0.005)) \), which keeps \( c \) positive and stops at the equilibrium value \( ([\mathrm{Zn}]+[\mathrm{Cu}])/(1 + 10^{37.2}) \). Moving a slider resets the volume or the cell to the slider's value. No random numbers.`,
-          observables: String.raw`"Share that has lost its proton" is \( 1/(1 + 10^{\mathrm{p}K_a - \mathrm{pH}}) \). The equivalence pH is the same solver at 25 mL. "What sets the pH" switches on the volume: start below 0.01 mL, end point within 0.05 mL of 25 mL. The colour is drawn, not computed from the dye's own equilibrium: a smooth step from pH 8.2 to 10. Battery: \( Q \) and \( \Delta G = -2FE \) from the live concentrations; the masses are the mol/L moved times 65.38 and 63.55 g/mol, per litre of solution. The moving dots follow the current as a share of a fresh cell's; "flat" means \( E < 0.5 \) mV. The graph marks the live point on the precomputed curve or line.`,
+          observables: String.raw`"Share that has lost its proton" is \( 1/(1 + 10^{\mathrm{p}K_a - \mathrm{pH}}) \). The equivalence pH is the same solver at 25 mL. "What sets the pH" switches on the volume: start below 0.01 mL, end point within 0.05 mL of 25 mL. The colour is drawn, not computed from the dye's own equilibrium: a smooth step from pH 8.2 to 10. Battery: \( Q \) and \( \Delta G = -2FE \) from the live concentrations; the masses are the mol/L moved times 65.38 and 63.55 g/mol, per litre of solution. The moving dots follow the current as a share of a fresh cell's; "battery flat" means \( E < 0.5 \) mV. The graph marks the live point on the precomputed curve or line.`,
           units: String.raw`Concentrations in mol/L, volumes in mL, voltages in volts, all at 25 °C; these are real numbers. The battery sliders are \( \log_{10} \) of mol/L, clamped to −6 to 1 for typed values. Two rates are for the eye only: the tap at 1.5 mL/s, and \( G \), chosen so that a 1 mol/L cell stays above 1 V for about six seconds and is flat after about 25. A real Daniell cell of this size would run for hours through any ordinary load.`,
           limits: String.raw`Concentrations stand in for activities. At 0.1 to 1 mol/L that is rough: for the doubly charged sulfates the mean activity coefficients are far below 1, and only their near-cancellation in the ratio keeps the cell voltage close. Left out: the liquid-junction potential, the cell's internal resistance and electrode overpotentials, so the meter shows the open-circuit value even while current is drawn. The titration ignores dissolved CO₂, the change of \( K_w \) with temperature and ionic strength, and the loss of ammonia as gas. The equilibrium point of the cell, with \( 10^{-37} \) mol/L of copper ions, is less than one ion in the beaker.`,
           open: String.raw`The activity of a single kind of ion cannot be measured, so pH rests on a convention (the IUPAC recommendation of 2002, Buck and co-workers), and pH in concentrated or non-aqueous solutions remains awkward. How the extra proton moves through water, hopping along hydrogen bonds, was only pinned down by simulation in the 1990s (Marx, Tuckerman, Hutter and Parrinello, 1999) and is still studied. In batteries the open work is at interfaces: the thin layer that forms between electrode and electrolyte in lithium cells controls their life and is hard to observe while it works.`,

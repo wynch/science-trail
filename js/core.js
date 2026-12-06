@@ -29,6 +29,27 @@
   ];
 
   // The short tour: the islands a newcomer in Explore is led along. A later file may set its own list.
+  // Which file holds which islands: [file, first island, last island]. The page loads the file of the island the
+  // visit starts on, starts, and fetches the others afterwards (see "stations on demand"). One line per file, in
+  // this exact form: tools/bundle.py reads the file names from here. The self-test checks it against what each
+  // file registers.
+  PW.files = [
+    ['js/stations-1.js', 1, 4],
+    ['js/stations-2.js', 5, 8],
+    ['js/stations-3.js', 9, 12],
+    ['js/stations-4.js', 13, 16],
+    ['js/stations-5.js', 17, 20],
+    ['js/stations-6.js', 21, 24],
+    ['js/stations-7.js', 25, 28],
+    ['js/stations-8.js', 29, 31],
+    ['js/stations-9.js', 32, 33],
+    ['js/stations-10.js', 34, 36],
+    ['js/stations-11.js', 37, 38],
+    ['js/stations-12.js', 39, 41],
+    ['js/stations-13.js', 42, 44],
+    ['js/stations-14.js', 45, 47],
+    ['js/stations-15.js', 48, 50]
+  ];
   PW.tour = [3, 4, 5, 6, 7, 8, 10, 14, 22, 28, 30, 33, 42, 46, 47, 48, 49];
 
   var RAMP = [PW.C.amber, PW.C.coral, PW.C.violet, PW.C.sky, PW.C.mint];
@@ -43,6 +64,9 @@
   function list(v) { return Array.isArray(v) ? v : []; }
 
   PW.css = css;
+  PW.clamp = clamp;
+  // A draw from the standard normal law. It reads Math.random when called, so Expert's seed applies.
+  PW.gauss = function (rnd) { rnd = rnd || Math.random; var u = 1 - rnd(), v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
   PW.levelColor = function (n) {
     var t = clamp((n - 1) / Math.max(N - 1, 1), 0, 1) * (RAMP.length - 1);
@@ -82,7 +106,8 @@
   // screen. tr() looks a string up whole; failing that with its numbers replaced by #, so that
   // "Mode 3 of 12, 0.07 Hz" finds "Mode # of #, # Hz" and gets its own numbers back (in order, or by #1, #2 ...
   // where the translation moves them). A string with no entry stays in English.
-  var LANGS = { en: 'English', fr: 'Français', es: 'Español' };
+  var LANGS = { en: 'English', fr: 'Français', es: 'Español', pt: 'Português' };
+  var LANG_TAGS = { en: 'en-US', fr: 'fr-FR', es: 'es-ES', pt: 'pt-BR' };      // for speech, and the page's lang where a region matters
   var i18n = PW.i18n = { lang: 'en', names: LANGS, dicts: {}, dict: null, harvest: null, where: 0 };
   var trSeen = {}, trCount = 0;
   var NUM_RE = /[+\-−]?\d+(?:[.,]\d+)*(?:[eE][+\-−]?\d+)?/g;
@@ -417,7 +442,7 @@
     ctx.clip();
   }
 
-  PW.plotLine = function (ctx, ax, xs, ys, cssColor, width) {
+  PW.plotLine = function (ctx, ax, xs, ys, cssColor, width, dash) {
     if (!ctx || !ax || !xs || !ys) return;
     var n = Math.min(xs.length, ys.length), pen = false, i, px, py;
     ctx.save();
@@ -431,7 +456,7 @@
       if (pen) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       pen = true;
     }
-    if (ctx.setLineDash) ctx.setLineDash([]);
+    if (ctx.setLineDash) ctx.setLineDash(Array.isArray(dash) ? dash : []);
     ctx.strokeStyle = cssColor || hudColors().text;
     ctx.lineWidth = width > 0 ? width : 1.5;
     ctx.lineJoin = 'round';
@@ -503,7 +528,197 @@
     defs[n] = def;
     params[n] = defaults(def);
     if (!started && n > N) N = n;
+    var tag = document.currentScript;
+    regBy[n] = tag && tag.getAttribute ? (tag.getAttribute('src') || '') : '';
   };
+
+  // ---- sound that is the physics
+  //
+  // Off until the visitor switches it on (map drawer, "Sound"); the audio context is made on that click, or on the
+  // first click or key of a later visit that finds the switch on. PW.sound is all a station gets: named sine voices
+  // and short ticks. A station's `sound(p, s)` is called once a frame for the island being visited, while sound is
+  // on and the run is not paused. Every voice stops on leaving the island, on pause, on mute and when the tab hides.
+  var SOUND_STORE = 'science-trail-sound';
+  var snd = { on: false, ctx: null, out: null, voices: {}, count: 0, ticks: [], err: {}, live: false };
+  var SOUND_VOICES = 4, SOUND_TICKS = 20, SOUND_GAIN = 0.125;      // master about -18 dB, then a limiter
+  function soundOpen() {
+    if (snd.ctx) return true;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    try {
+      snd.ctx = new AC();
+      var lim = snd.ctx.createDynamicsCompressor();
+      lim.threshold.value = -6; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.1;
+      snd.out = snd.ctx.createGain();
+      snd.out.gain.value = SOUND_GAIN;
+      snd.out.connect(lim);
+      lim.connect(snd.ctx.destination);
+    } catch (e) { snd.ctx = null; return false; }
+    return true;
+  }
+  function soundQuiet() {
+    Object.keys(snd.voices).forEach(function (id) { PW.sound.tone(id, 0, 0); });
+    snd.live = false;
+  }
+  function soundNum(v, lo, hi) { return typeof v === 'number' && isFinite(v) ? clamp(v, lo, hi) : null; }
+  PW.sound = {
+    // A named sine voice: made on first use, updated after, stopped by gain 0. At most four at once.
+    tone: function (id, freq, gain) {
+      id = String(id);
+      var c = snd.ctx, v = snd.voices[id], f = soundNum(freq, 20, 12000), g = soundNum(gain, 0, 1);
+      if (!c || !snd.on) return;
+      if (snd.mute && g) return;
+      if (g === null || f === null || g === 0) {
+        if (!v) return;
+        delete snd.voices[id];
+        snd.count--;
+        try { v.gain.gain.setTargetAtTime(0, c.currentTime, 0.01); v.osc.stop(c.currentTime + 0.08); } catch (e) { /* already stopped */ }
+        return;
+      }
+      try {
+        if (!v) {
+          if (snd.count >= SOUND_VOICES) return;
+          v = snd.voices[id] = { osc: c.createOscillator(), gain: c.createGain() };
+          snd.count++;
+          v.osc.type = 'sine';
+          v.osc.frequency.value = f;
+          v.gain.gain.value = 0;
+          v.osc.connect(v.gain);
+          v.gain.connect(snd.out);
+          v.osc.start();
+        }
+        v.osc.frequency.setTargetAtTime(f, c.currentTime, 0.008);
+        v.gain.gain.setTargetAtTime(g, c.currentTime, 0.008);
+      } catch (e) { /* the context has gone: stay silent */ }
+    },
+    // One short click. At most twenty a second: the rest are dropped.
+    tick: function (freq, gain) {
+      var c = snd.ctx, f = soundNum(freq, 20, 12000), g = soundNum(gain, 0, 1);
+      if (!c || !snd.on || snd.mute || f === null || !g) return;
+      var t = c.currentTime, k = snd.ticks;
+      while (k.length && k[0] < t - 1) k.shift();
+      if (k.length >= SOUND_TICKS) return;
+      k.push(t);
+      try {
+        var o = c.createOscillator(), e = c.createGain();
+        o.type = 'sine';
+        o.frequency.value = f;
+        e.gain.setValueAtTime(0, t);
+        e.gain.linearRampToValueAtTime(g, t + 0.002);
+        e.gain.exponentialRampToValueAtTime(0.0005, t + 0.045);
+        o.connect(e);
+        e.connect(snd.out);
+        o.start(t);
+        o.stop(t + 0.06);
+      } catch (err) { /* stay silent */ }
+    }
+  };
+  // The island's own sound, once a frame. A throw is logged once per island and never stops the frame.
+  function soundFrame(def) {
+    if (!snd.on || !snd.ctx || !def || typeof def.sound !== 'function') return;
+    // The first frame after silence makes no sound: the island catches up with what happened meanwhile, so the
+    // events of that time do not burst out at once.
+    snd.mute = !snd.live;
+    snd.live = true;
+    try { def.sound(params[active], PW.sound); }
+    catch (e) {
+      if (!snd.err[active]) { snd.err[active] = true; console.error('[Science Trail] station ' + active + ' failed in sound', e); }
+    }
+    snd.mute = false;
+  }
+  function setSound(on, byHand) {
+    on = !!on;
+    if (on && byHand && !soundOpen()) { on = false; say('This browser cannot play sound.'); }
+    if (!on) soundQuiet();
+    snd.on = on;
+    if (byHand) storeSet(SOUND_STORE, on ? '1' : '0');
+    if (on && snd.ctx && snd.ctx.state === 'suspended' && snd.ctx.resume) { try { snd.ctx.resume(); } catch (e) { /* stays suspended */ } }
+    list(ui.soundSw).forEach(function (b) { b.setAttribute('aria-pressed', (b.getAttribute('data-sound') === 'on') === on ? 'true' : 'false'); });
+    if (started) syncDesc();
+  }
+
+  // ---- stations on demand
+  //
+  // PW.files says which file holds which islands. The page writes one script tag before PW.start: the file of the
+  // island the visit starts on (PW.firstFile). After the start the other files come in one at a time, each at an
+  // idle moment, nearest to the visitor first; a file needed by a jump is fetched at once. Until its file is in,
+  // an island is a number with a quiet placeholder for a name; fileArrived fills in what the page shows of it.
+  var regBy = {};             // n -> the src of the script tag that registered it ('' for inline code)
+  var fileList = [], fileOf = {};
+  var loads = { waiters: [], rush: false, stale: false, link: null, signs: 0, cost: [] };     // cost: ms each arrival took, for tests
+  list(PW.files).forEach(function (row) {
+    var f = { src: String(row[0]), from: Math.round(Number(row[1])), to: Math.round(Number(row[2])), state: '' };   // '', loading, ok, failed
+    fileList.push(f);
+    for (var n = f.from; n <= f.to; n++) fileOf[n] = f;
+  });
+  // An island that is here, or that a file will bring.
+  function exists(n) { return !!defs[n] || !!fileOf[n]; }
+  function fileHas(f) { for (var n = f.from; n <= f.to; n++) if (!defs[n]) return false; return true; }
+  function fileSettled(f) { if (f.state !== 'ok' && fileHas(f)) f.state = 'ok'; return f.state === 'ok' || f.state === 'failed'; }
+  function allSettled() { return fileList.every(fileSettled); }
+  function flushWaiters() {
+    if (!allSettled()) return;
+    var w = loads.waiters.splice(0);
+    w.forEach(function (fn) { try { fn(); } catch (e) { console.error('[Science Trail] a PW.whenAll callback failed', e); } });
+  }
+  // Not before 150 ms have passed, and then at an idle moment: the frames in between stay whole.
+  function idle(fn) {
+    if (loads.rush) { setTimeout(fn, 0); return; }
+    setTimeout(function () {
+      if (window.requestIdleCallback) window.requestIdleCallback(function () { fn(); }, { timeout: 1500 });
+      else fn();
+    }, 150);
+  }
+  function loadFile(f) {
+    if (f.state === 'loading' || fileSettled(f) && f.state === 'ok') return;
+    f.state = 'loading';
+    var tag = document.createElement('script');
+    tag.src = f.src;
+    tag.async = true;
+    tag.onload = function () { f.state = fileHas(f) ? 'ok' : 'failed'; fileDone(f); };
+    tag.onerror = function () { f.state = 'failed'; if (tag.parentNode) tag.parentNode.removeChild(tag); fileDone(f); };
+    (document.body || document.documentElement).appendChild(tag);
+  }
+  function fileDone(f) {
+    var t0 = clockNow();
+    if (f.state === 'ok') fileArrived(f);
+    loads.cost.push(Math.round((clockNow() - t0) * 10) / 10);
+    if (f.state !== 'ok' && started && active >= f.from && active <= f.to) renderCard();     // the card offers to try again
+    flushWaiters();
+    idle(pumpFiles);
+  }
+  // The next file in the background: one at a time, the nearest to the island being visited first.
+  function pumpFiles() {
+    if (!started) return;
+    var best = null, bd = Infinity;
+    for (var i = 0; i < fileList.length; i++) {
+      var f = fileList[i];
+      if (f.state === 'loading') return;
+      if (fileSettled(f)) continue;
+      var d = active < f.from ? f.from - active : (active > f.to ? active - f.to : 0);
+      if (d < bd) { bd = d; best = f; }
+    }
+    if (best) loadFile(best);
+  }
+  // Island n is wanted now: its file does not wait its turn. A file that failed is tried again.
+  function wantIsland(n) {
+    var f = fileOf[n];
+    if (!f || defs[n]) return;
+    if (f.state === 'failed') f.state = '';
+    loadFile(f);
+  }
+  // Calls fn once every file of PW.files is in (or has failed: the self-test then names what is missing), and
+  // hurries the files still to come. Also returns a promise where the browser has them.
+  PW.whenAll = function (fn) {
+    var p = typeof Promise === 'function' ? new Promise(function (res) { loads.waiters.push(res); }) : null;
+    if (typeof fn === 'function') loads.waiters.push(fn);
+    loads.rush = true;
+    fileList.forEach(function (f) { if (f.state === 'failed') f.state = ''; });
+    pumpFiles();
+    flushWaiters();
+    return p;
+  };
+  PW.loaded = function () { var k = 0; for (var n = 1; n <= N; n++) if (defs[n]) k++; return k; };
 
   // ---- Expert: a seeded Math.random, so a run can be replayed
   //
@@ -1434,6 +1649,7 @@
 
   // Island name signs: every title drawn into one canvas, shown by one billboard set.
   var TITLE_PX = 48;
+  var TITLE_WIDEST = 705;     // px at TITLE_PX: the widest English name with its number, when not every name is in yet
 
   function buildTitles() {
     var font = '600 ' + TITLE_PX + 'px "Space Grotesk", "Inter", system-ui, sans-serif';
@@ -1448,6 +1664,8 @@
     var namesEn = names.slice();
     var ch = Math.ceil(TITLE_PX * LABEL_BOX);
     var TICK = TITLE_PX * 1.5;          // room for the visited tick or the stamp, left of the name
+    // Names still on their way (stations on demand): the sign keeps the width the full trail needs; a longer name shrinks.
+    if (PW.loaded() < N) widest = Math.max(widest, TITLE_WIDEST);
     var cw = clamp(Math.ceil((widest * 1.1 + 28 + TICK) / 64) * 64, 256, 1024);   // 10% spare: the web font may load later
     var cols = Math.max(1, Math.ceil(N * ch / 4096)), rows = Math.ceil(N / cols);
     cv.width = cols * cw;
@@ -1940,6 +2158,19 @@
   }
 
   function clampDist(d) { return overview ? clamp(d, OV_MIN, OV_MAX) : clamp(d, 6, 40); }
+
+  // The camera without a pointer: the buttons beside "Reset view" and the keys of the focused scene move the
+  // same goal a drag, a pinch or the wheel moves. turn and lift in steps (left or up is +1), zoom as a factor.
+  function nudgeView(turn, lift, zoom) {
+    if (!camera) return;
+    goal.yaw -= turn * 0.2;
+    goal.pitch = clamp(goal.pitch + lift * 0.1, 0.03, 1.45);
+    if (zoom) goal.dist = clampDist(goal.dist * zoom);
+    endHint();
+    markView(true);
+  }
+  var CAM_MOVES = { left: [1, 0, 0], right: [-1, 0, 0], up: [0, 1, 0], down: [0, -1, 0], 'in': [0, 0, 1 / 1.15], out: [0, 0, 1.15] };
+  var CAM_KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', '+': 'in', '=': 'in', '-': 'out', '−': 'out' };
 
   // ---- camera travel
   //
@@ -2545,12 +2776,13 @@
       return;
     }
     if (!keep) storeSet(LANG_STORE, lang);
+    stopReading();
     domWatch(false);
     domRestore();
     i18n.lang = lang;
     i18n.dict = lang === 'en' ? null : i18n.dicts[lang];
     trSeen = {}; trCount = 0;
-    document.documentElement.lang = lang;
+    document.documentElement.lang = lang === 'pt' ? LANG_TAGS.pt : lang;
     showLang();
     var on = !!(i18n.dict || i18n.harvest);
     domWatch(on);
@@ -2606,6 +2838,10 @@
   var questClock = 0;
   var bets = {};              // n -> index of the answer the visitor bet on, before playing
   var BET_STORE = 'science-trail-bets';
+  var whys = {};              // n -> the first answer picked to the island's `why`
+  var TASKS_STORE = 'science-trail-tasks';     // '0': checked tasks off, Study as it was before them
+  var taskState = {};         // n -> { won: [], tries: [], miss: [], best: [] }, one entry per task; kept in the progress store
+  var taskNow = {};           // n -> this visit's side of it: the task on show, the locked guess, the last result
   var questErr = {};          // n -> true once a done() that threw has been logged
   var opened = {};            // n -> true: explore.start has been applied this session
   var flare = null;           // { n, t }: the rim of island n is flaring, t from 0 to 1
@@ -2613,7 +2849,7 @@
   var chips = {};             // part id -> the part's chip in the Explore strip
   var mapCounts = {};         // part id -> the count in the part's map heading
   var said = [];              // the last things sent to the live region, for tests
-  var sayTimer = 0;
+  var sayTimer = 0, saidAt = 0;
   var titlesDirty = false;    // the name signs need a redraw (a new visited tick)
   var welcome = { open: false, back: null };
 
@@ -2663,6 +2899,17 @@
       var v = JSON.parse(storeGet(PROGRESS_STORE) || 'null');
       if (v && typeof v === 'object') {
         loadStamps(v);
+        if (v.tasks && typeof v.tasks === 'object') Object.keys(v.tasks).forEach(function (k) {
+          var tn = Math.round(Number(k)), t = v.tasks[k];
+          if (!(tn >= 1 && tn <= N) || !t || typeof t !== 'object') return;
+          var nums = function (a) { return list(a).slice(0, 8).map(function (x) { return typeof x === 'number' && isFinite(x) ? x : (x === true ? true : null); }); };
+          taskState[tn] = { won: nums(t.won).map(Boolean), seen: nums(t.seen).map(Boolean), tries: nums(t.tries).map(Number), miss: nums(t.miss).map(Number), best: nums(t.best) };
+        });
+        if (v.daily && v.daily.date === dateKey() && Number(v.daily.tries) >= 0) {
+          daily.date = v.daily.date;
+          daily.tries = Math.round(Number(v.daily.tries)) || 0;
+          daily.best = typeof v.daily.best === 'number' && isFinite(v.daily.best) ? v.daily.best : null;
+        }
         list(v.seen).forEach(function (n) { n = Math.round(Number(n)); if (n >= 1 && n <= N) seen[n] = true; });
         var l = Math.round(Number(v.last));
         if (l >= 1 && l <= N) lastSeen = l;
@@ -2671,8 +2918,8 @@
     try {
       var bv = JSON.parse(storeGet(BET_STORE) || 'null');
       if (bv && typeof bv === 'object') Object.keys(bv).forEach(function (k) {
-        var bn = Math.round(Number(k)), bi = Math.round(Number(bv[k]));
-        if (bn >= 1 && bn <= N && bi >= 0 && bi < 4) bets[bn] = bi;
+        var bw = /^w(\d+)$/.exec(k), bn = Math.round(Number(bw ? bw[1] : k)), bi = Math.round(Number(bv[k]));
+        if (bn >= 1 && bn <= N && bi >= 0 && bi < 4) (bw ? whys : bets)[bn] = bi;
       });
     } catch (e2) { /* unreadable: no bets */ }
     for (var sn in stamps) enterRecall(Number(sn), true);      // islands stamped before questions came back
@@ -2683,7 +2930,7 @@
     // The short tour: on for a newcomer, and from then on whatever the visitor last chose.
     var t = {};
     tour = [];
-    list(PW.tour).forEach(function (n) { n = Math.round(Number(n)); if (n >= 1 && n <= N && defs[n] && !t[n]) { t[n] = true; tour.push(n); } });
+    list(PW.tour).forEach(function (n) { n = Math.round(Number(n)); if (n >= 1 && n <= N && exists(n) && !t[n]) { t[n] = true; tour.push(n); } });
     tour.sort(function (a, b) { return a - b; });
     var ts = storeGet(TOUR_STORE);
     tourOn = ts === '1' || (ts !== '0' && !hadProgress && !lensStored);
@@ -2711,18 +2958,27 @@
   }
 
   function saveProgress() {
-    storeSet(PROGRESS_STORE, JSON.stringify({ last: active, seen: Object.keys(seen).map(Number), stamps: Object.keys(stamps).map(Number), steps: stepsWon() }));
+    storeSet(PROGRESS_STORE, JSON.stringify({ last: active, seen: Object.keys(seen).map(Number), stamps: Object.keys(stamps).map(Number), steps: stepsWon(), tasks: taskState,
+      daily: { date: daily.date, n: daily.n, tries: daily.tries, best: daily.best } }));
   }
 
   // Sends one sentence to the polite live region: island changes, lens changes, quest wins, revealed results.
+  // text may be a list of sentences: each goes in as its own piece, so each is translated on its own.
   function say(text) {
-    if (i18n.harvest) tr(text);
+    var parts = Array.isArray(text) ? text : [text];
+    text = parts.join(' ');
+    if (i18n.harvest) parts.forEach(tr);
     said.push(text);
     if (said.length > 30) said.shift();
+    saidAt = clockNow();
     if (!ui.live) return;
     ui.live.textContent = '';
     clearTimeout(sayTimer);
-    sayTimer = setTimeout(function () { ui.live.textContent = text; }, 80);    // emptied first, so a repeat is read again
+    // emptied first, so a repeat is read again
+    sayTimer = setTimeout(function () {
+      if (parts.length === 1) ui.live.textContent = text;
+      else parts.forEach(function (s) { ui.live.appendChild(el('span', '', s + ' ')); });
+    }, 80);
   }
 
   // The name an island goes by in lens L: Explore may have a plainer one.
@@ -2781,8 +3037,8 @@
       if (chip) {
         var to = chipTarget(part, i);
         chip.title = trf(q ? 'Part {0}: {1} · {2} of {3} visited · {4}' : 'Part {0}: {1} · {2} of {3} visited', part.id, part.name, k, m, q ? stampText(q) : '');
-        chip.setAttribute('aria-label', trf(q ? 'Part {0}, {1}: {2} of {3} visited, {4}. Go to island {5}' : 'Part {0}, {1}: {2} of {3} visited. Go to island {5}',
-          part.id, part.name, k, m, q ? stampText(q) : '', to));
+        chip._words.textContent = trf(q ? 'Part {0}, {1}: {2} of {3} visited, {4}. Go to island {5}' : 'Part {0}, {1}: {2} of {3} visited. Go to island {5}',
+          part.id, part.name, k, m, q ? stampText(q) : '', to);
         chip.classList.toggle('seen', k > 0);
         chip.classList.toggle('full', k === m);
       }
@@ -2808,6 +3064,14 @@
     if (cls) e.className = cls;
     if (text !== undefined) e.textContent = text;
     return e;
+  }
+
+  // A button that shows a number and a name and says a sentence: the sentence is its content, hidden from the
+  // eye, and what the eye sees is hidden from the screen reader. (An aria-label that leaves out the visible
+  // text fails WCAG 2.5.3.)
+  function spoken(btn, text) {
+    for (var i = 0; i < btn.children.length; i++) btn.children[i].setAttribute('aria-hidden', 'true');
+    btn.appendChild(el('span', 'sr-only', text));
   }
 
   function decimals(step) {
@@ -2852,7 +3116,10 @@
     for (var n = 1; n <= N; n++) makeDot(n);
     PW.parts.forEach(function (part, i) {
       // A part chip carries its island numbers, so the row reads as one number line: 1 2 … 12 [13–18] [19–22] …
+      // What a screen reader hears starts with what the eye sees: the numbers, then the part and its counts.
       var b = el('button', 'pchip', part.from + '–' + partEnd(i));
+      b._words = el('span', 'sr-only');
+      b.appendChild(b._words);
       b.type = 'button';
       b.addEventListener('click', function () { goTo(chipTarget(part, i)); });
       chips[part.id] = b;
@@ -2865,7 +3132,7 @@
 
   // Where a part's chip leads: the first island of the part not yet visited, or its first island.
   function chipTarget(part, i) {
-    for (var n = part.from; n <= partEnd(i); n++) if (defs[n] && !seen[n]) return n;
+    for (var n = part.from; n <= partEnd(i); n++) if (exists(n) && !seen[n]) return n;
     return part.from;
   }
 
@@ -2879,7 +3146,9 @@
     var part = partOf(active), n, slim = narrow();
     // Study and Expert show every dot only where they all fit; else the same compact row as Explore.
     if (mode === 'full') {
-      var dotW = (coarse ? 36 : (slim ? 30 : 26)) + 4;
+      // A dot's width follows the text size (rem), and is 44 px at least under a finger.
+      var rem = (parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+      var dotW = (coarse ? Math.max(44, 28 * rem) : (slim ? 30 : 26) * rem) + 4;
       if (box0.clientWidth < N * dotW + PW.parts.length * 21 + 8) mode = 'part';
     }
     var off = mode === 'tour' && tour.indexOf(active) < 0;
@@ -2964,7 +3233,7 @@
   }
 
   function makeDot(n) {
-    var b = el('button', 'dot' + (defs[n] ? '' : ' coming'), String(n));
+    var b = el('button', 'dot' + (exists(n) ? '' : ' coming'), String(n));
     b.type = 'button';
     b.title = stationName(n);
     b.setAttribute('aria-label', stationName(n));
@@ -3020,7 +3289,7 @@
 
   function mapRow(n) {
     var def = defs[n];
-    var b = el('button', 'map-row' + (def ? '' : ' coming'));
+    var b = el('button', 'map-row' + (exists(n) ? '' : ' coming'));
     b.type = 'button';
     b.style.setProperty('--row', css(PW.levelColor(n)));
     b.appendChild(el('span', 'map-n', String(n)));
@@ -3028,7 +3297,7 @@
     var head = el('span', 'map-line');
     b._title = el('span', 'map-title', titleFor(n, lens));
     head.appendChild(b._title);
-    if (!def) head.appendChild(el('span', 'chip map-chip', 'coming'));
+    if (!exists(n)) head.appendChild(el('span', 'chip map-chip', 'coming'));
     b._seen = el('span', 'map-seen', '✓ Visited');
     b._seen.hidden = true;
     head.appendChild(b._seen);
@@ -3078,6 +3347,8 @@
   // The first use of any control: ends the first-visit prompt, and in Explore brings in "What you saw".
   function touchControl() {
     endHint();
+    controlMoved();
+    syncSweep();
     if (touched[active]) return;
     touched[active] = true;
     var first = ui.controls && ui.controls.querySelector('.pulse');
@@ -3141,7 +3412,7 @@
     }
     box.hidden = !on;
     var at = on ? Math.round(Number(def.notYetAt)) : 0;
-    if (!(at > active && at <= N && defs[at])) at = 0;
+    if (!(at > active && at <= N && exists(at))) at = 0;
     var key = on ? active + ':' + at : '';
     if (key === openFor) return;
     openFor = key;
@@ -3152,7 +3423,7 @@
       if (at) {
         ui.openGo.appendChild(el('span', 'open-go-n', String(at)));
         ui.openGo.appendChild(el('span', '', titleFor(at, effLens())));
-        ui.openGo.setAttribute('aria-label', trf('Go to {0}', stationName(at)));
+        spoken(ui.openGo, trf('Go to {0}', stationName(at)));
         ui.openGo.onclick = function () { goTo(at); };
       }
     }
@@ -3191,6 +3462,7 @@
     // A control that others wait on (a mode select) redraws the set when it changes, and keeps the focus.
     function changed(c, id) {
       touchControl();
+      taskControlMoved(c);
       if (!steersOthers(def, c.key)) return;
       buildControls(def, effLens());
       var again = document.getElementById(id);
@@ -3243,7 +3515,8 @@
         var btn = el('button', 'btn ctl-btn', name);
         btn.type = 'button';
         btn.id = id;
-        btn.addEventListener('click', function () { p[c.key] = (Number(p[c.key]) || 0) + 1; touchControl(); });
+        // The task hears of the press first: a score reads the number on show before the press changes anything.
+        btn.addEventListener('click', function () { taskControlMoved(c); p[c.key] = (Number(p[c.key]) || 0) + 1; touchControl(); });
         row.appendChild(btn);
       } else {
         var d = decimals(c.step);
@@ -3296,11 +3569,12 @@
           p[c.key] = v;
           show();
           touchControl();
+          taskControlMoved();
         });
         if (num) {
           var take = function () {
             var v = typedValue(c, num.value);
-            if (v !== undefined && Math.abs(v - p[c.key]) > 1e-12 * Math.max(1, Math.abs(v))) { p[c.key] = v; touchControl(); }
+            if (v !== undefined && Math.abs(v - p[c.key]) > 1e-12 * Math.max(1, Math.abs(v))) { p[c.key] = v; touchControl(); taskControlMoved(); }
             show();
           };
           num.addEventListener('blur', take);
@@ -3324,11 +3598,25 @@
 
   function mjReady() { return !!(window.MathJax && typeof window.MathJax.typesetPromise === 'function'); }
 
-  // Typesets the TeX inside node. If MathJax has not loaded yet, waits for it; if it never loads, the raw TeX stays.
+  // MathJax is asked for the first time something needs typesetting: a visit that shows no equation never loads it.
+  var mjAsked = false;
+  var MATHJAX = 'vendor/mathjax/tex-svg.js';
+  function loadMath() {
+    if (mjAsked || mjReady()) return;
+    mjAsked = true;
+    if (document.querySelector('script[src*="tex-svg"]')) return;     // the page brought its own
+    var sc = document.createElement('script');
+    sc.src = MATHJAX;
+    sc.async = true;
+    document.head.appendChild(sc);
+  }
+
+  // Typesets the TeX inside node. If MathJax has not loaded yet, asks for it and waits; if it never loads, the raw TeX stays.
   function typeset(node) {
     if (!node) return;
     langMath(node);      // the text goes into the language on show before MathJax cuts it up round the maths
     if (!mjReady()) {
+      loadMath();
       if (mjQueue.indexOf(node) < 0) mjQueue.push(node);
       if (!mjTimer) {
         var tries = 0;
@@ -3338,16 +3626,25 @@
             clearInterval(mjTimer); mjTimer = 0;
             var q = mjQueue; mjQueue = [];
             q.forEach(typeset);
-          } else if (tries >= 60) {
+          } else if (tries >= 150) {
             clearInterval(mjTimer); mjTimer = 0; mjQueue = [];
           }
-        }, 500);
+        }, 200);
       }
       return;
     }
     var MJ = window.MathJax;
     var before = mjChain || (MJ.startup && MJ.startup.promise) || Promise.resolve();
     mjChain = before.then(function () { return MJ.typesetPromise([node]); })
+      .then(function () {
+        // A formula wider than its box scrolls sideways: the keyboard must be able to reach it (the MathJax menu,
+        // which used to make every formula a tab stop, is off).
+        var boxes = node.querySelectorAll ? node.querySelectorAll('.eq-tex') : [];
+        for (var i = 0; i < boxes.length; i++) {
+          if (boxes[i].scrollWidth > boxes[i].clientWidth + 1) boxes[i].tabIndex = 0;
+          else boxes[i].removeAttribute('tabindex');
+        }
+      })
       ['catch'](function (e) { console.warn('[Science Trail] the maths did not render', e); });
   }
 
@@ -3470,7 +3767,9 @@
 
   // Study: what to do, with the result held back until the visitor has tried it. Expert: the result beside it.
   function renderTry() {
-    var box = ui.pane['try'], L = effLens(), key = active + ':' + L;
+    var box = ui.pane['try'], L = effLens();
+    if (L === 'study' && tasksOf(active)) L = 'expert';       // an island with checked tasks: the experiments are reading, results shown
+    var key = active + ':' + L;
     if (!box || tryFor === key) return;
     tryFor = key;
     clearMath(box);
@@ -3528,6 +3827,7 @@
     var L = effLens(), def = defs[active];
     var items = def && def.deep ? list(def.deep.tryIt) : [];
     var on = !!pin && pin.n === active && L !== 'explore' && pin.i < items.length;
+    if (on && L === 'study' && tasksOf(active)) L = 'expert';   // the tasks do the checking: no written prediction, no self-judged tick
     box.hidden = !on;
     clearMath(box);
     box.textContent = '';
@@ -3611,6 +3911,7 @@
   function showTab(name, focus) {
     if (!tabAvailable(name)) name = 'play';
     var changed = name !== tab;
+    if (changed) stopReading();
     tab = name;
     TABS.forEach(function (k) {
       var on = k === name;
@@ -3672,6 +3973,7 @@
 
   function setGraphOpen(on) {
     graph.user = !!on;
+    if (!on && tableOpen) { tableOpen = false; renderTable(); }
     syncGraphOpen();
   }
 
@@ -3697,6 +3999,11 @@
     var cv = ui.graphCanvas;
     if (cv && cv.width) cv.width = cv.width;      // wipe the last station's picture
     syncGraphOpen();
+    if (ui.graphNote) ui.graphNote.textContent = '';
+    if (sweep.n !== active || !has) { sweep.open = false; sweep.show = false; sweep.pts = null; }
+    if (sweep.show && ui.graphTitle) ui.graphTitle.textContent = 'Sweep';
+    renderSweep();
+    renderTable();
   }
 
   function drawGraph() {
@@ -3720,7 +4027,8 @@
     ctx.font = '500 ' + AXIS_PX + 'px ' + FONT_AXIS;
     var words = !!(i18n.dict || i18n.harvest);
     if (words) trCanvas(ctx, true);
-    guard(def, 'panel.draw', def.panel.draw, def.panel, [ctx, w, h, params[active]]);
+    if (sweep.show && sweep.n === active) drawSweep(ctx, w, h);
+    else guard(def, 'panel.draw', def.panel.draw, def.panel, [ctx, w, h, params[active]]);
     if (words) trCanvas(ctx, false);
     ctx.restore();
   }
@@ -3749,7 +4057,7 @@
     list(PW.threads).forEach(function (t) {
       if (!t) return;
       var a = Math.round(Number(t.from)), b = Math.round(Number(t.to)), swap;
-      if (!(a >= 1 && a <= N && b >= 1 && b <= N) || a === b || !defs[a] || !defs[b]) return;
+      if (!(a >= 1 && a <= N && b >= 1 && b <= N) || a === b || !exists(a) || !exists(b)) return;
       if (a > b) { swap = a; a = b; b = swap; }
       var th = { from: a, to: b, theme: byId[String(t.theme)] || null, why: t.why ? String(t.why) : '',
         kind: t.kind ? String(t.kind) : '', eq: t.eq ? String(t.eq) : '' };
@@ -4093,6 +4401,8 @@
     renderPartNote();
     syncGhost();
     renderBet();
+    renderTasks();
+    renderWhy();
     // The bet comes first: the quest waits for it, unless the visitor has already started to play.
     ui.quest.hidden = !q || betWaiting(q);
     if (!q) return;
@@ -4127,10 +4437,18 @@
     return !!ask || (!!b && bets[active] === undefined && !touched[active] && !q.st.won[0]);
   }
 
+  // One store for both kinds of pick: island number -> bet, 'w' + number -> first answer to its `why`.
+  function saveBets() {
+    var o = {}, k;
+    for (k in bets) o[k] = bets[k];
+    for (k in whys) o['w' + k] = whys[k];
+    storeSet(BET_STORE, JSON.stringify(o));
+  }
+
   function placeBet(n, i) {
     if (bets[n] !== undefined) return;
     bets[n] = i;
-    storeSet(BET_STORE, JSON.stringify(bets));
+    saveBets();
     var b = betOf(defs[n]);
     if (n !== active) return;
     renderQuest();
@@ -4190,7 +4508,7 @@
   var RECALL_STORE = 'science-trail-recall';
   var RECALL_GAPS = [10 * 60e3, 864e5, 4 * 864e5, 14 * 864e5, 45 * 864e5];
   var RECALL_MISS = 5 * 60e3;
-  var recall = {};            // n -> { lv: right answers in a row, due: ms since 1970 }
+  var recall = {};            // n -> { lv: right answers in a row, due: ms since 1970, ok and no: answers right and wrong so far }
   var recallShift = 0;        // tests move the clock forward
   var ask = null;             // the question on the card: { n, order, picked }
   var askFor = 0;             // the island on arriving at which a question was last looked for
@@ -4204,8 +4522,8 @@
     try {
       var v = JSON.parse(storeGet(RECALL_STORE) || 'null');
       if (v && typeof v === 'object') Object.keys(v).forEach(function (k) {
-        var n = Math.round(Number(k)), r = v[k];
-        if (n >= 1 && n <= N && r && isFinite(r.due)) recall[n] = { lv: clamp(Math.round(Number(r.lv)) || 0, 0, RECALL_GAPS.length - 1), due: Number(r.due) };
+        var m = /^(w?)(\d+)$/.exec(k), n = m ? Number(m[2]) : 0, r = v[k];
+        if (n >= 1 && n <= N && r && isFinite(r.due)) recall[m[1] + n] = { lv: clamp(Math.round(Number(r.lv)) || 0, 0, RECALL_GAPS.length - 1), due: Number(r.due), ok: Math.max(0, Math.round(Number(r.ok)) || 0), no: Math.max(0, Math.round(Number(r.no)) || 0) };
       });
       var pv = JSON.parse(storeGet(PARTS_STORE) || 'null');
       if (pv && typeof pv === 'object') partsNoted = pv;
@@ -4214,9 +4532,22 @@
     for (var n in stamps) enterRecall(Number(n), true);
   }
 
-  // Island n's answer has been seen: its question joins the ones that come back.
+  // A question that comes back, by its key: an island's number for its bet (the hook is the question), 'w' and the
+  // number for its `why`. Returns { n, q, options, right, miss(i): the line for wrong answer i } or null.
+  function recallItem(k) {
+    k = String(k);
+    var w = k.charAt(0) === 'w', n = Number(w ? k.slice(1) : k), def = defs[n];
+    if (w) {
+      var y = whyOf(def);
+      return y ? { n: n, q: String(y.q), options: y.options, right: y.answer, miss: function (i) { return String(y.because[i] || ''); } } : null;
+    }
+    var b = betOf(def);
+    return b ? { n: n, q: hookOf(def), options: b.options, right: Math.round(Number(b.right)), miss: function () { return String(b.miss || ''); } } : null;
+  }
+
+  // Island n's answer has been seen: its question joins the ones that come back. n may be a 'w' key (see recallItem).
   function enterRecall(n, quiet) {
-    if (recall[n] || !betOf(defs[n])) return;
+    if (recall[n] || !recallItem(n)) return;
     recall[n] = { lv: 0, due: recallNow() + RECALL_GAPS[0] };
     if (!quiet) saveRecall();
   }
@@ -4227,10 +4558,10 @@
     var Lk = linksOf[n];
     if (Lk) Lk.back.forEach(function (th) { back[th.from] = true; });
     for (var k in recall) {
-      var m = Number(k);
-      if (m === n || recall[k].due > t || !betOf(defs[m])) continue;
-      var key = recall[k].due - (back[m] ? 1e13 : 0);
-      if (key < bestKey) { bestKey = key; best = m; }
+      var it = recallItem(k);
+      if (!it || it.n === n || recall[k].due > t) continue;
+      var key = recall[k].due - (back[it.n] ? 1e13 : 0);
+      if (key < bestKey) { bestKey = key; best = k.charAt(0) === 'w' ? k : it.n; }
     }
     return best;
   }
@@ -4244,19 +4575,19 @@
 
   function answerRecall(n, right) {
     var r = recall[n] || (recall[n] = { lv: 0, due: 0 });
-    if (right) { r.lv = Math.min(r.lv + 1, RECALL_GAPS.length - 1); r.due = recallNow() + RECALL_GAPS[r.lv]; }
-    else { r.lv = 0; r.due = recallNow() + RECALL_MISS; }
+    if (right) { r.lv = Math.min(r.lv + 1, RECALL_GAPS.length - 1); r.due = recallNow() + RECALL_GAPS[r.lv]; r.ok = (r.ok || 0) + 1; }
+    else { r.lv = 0; r.due = recallNow() + RECALL_MISS; r.no = (r.no || 0) + 1; }
     saveRecall();
   }
 
   // One question as a block: where it is from, the question, the answers in a fresh order, then the verdict.
   // q = { n, order, picked }; after() runs when the visitor moves on (Continue or Skip).
   function quizEl(q, after, skippable) {
-    var b = betOf(defs[q.n]), box = el('div', 'quiz');
-    if (!b) return box;
-    var L = effLens(), rightI = Math.round(Number(b.right));
-    box.appendChild(el('span', 'quiz-from', trf('From island {0} · {1}', q.n, titleFor(q.n, L))));
-    box.appendChild(el('p', 'quiz-q', hookOf(defs[q.n])));
+    var it = recallItem(q.n), box = el('div', 'quiz');      // q.n is the question's key
+    if (!it) return box;
+    var b = it, isl = it.n, L = effLens(), rightI = it.right;
+    box.appendChild(el('span', 'quiz-from', trf('From island {0} · {1}', isl, titleFor(isl, L))));
+    box.appendChild(el('p', 'quiz-q', it.q));
     function redraw() { var fresh = quizEl(q, after, skippable); if (box.parentNode) box.parentNode.replaceChild(fresh, box); var f = fresh.querySelector('button'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } }
     if (q.picked < 0) {
       var row = el('div', 'bet-row');
@@ -4284,14 +4615,14 @@
     box.classList.add(ok ? 'right' : 'wrong');
     box.appendChild(el('p', 'quiz-verdict', ok ? '✓ Right' : '✗ Not this time'));
     box.appendChild(el('p', 'quiz-ans', trf('The answer: {0}.', String(b.options[rightI]))));
-    if (!ok && b.miss) box.appendChild(el('p', 'bet-miss', String(b.miss)));
+    if (!ok && it.miss(q.picked)) box.appendChild(el('p', 'bet-miss', it.miss(q.picked)));
     var foot = el('div', 'quiz-foot');
     var go = el('button', 'lchip', '');
     go.type = 'button';
-    go.appendChild(el('span', 'lchip-n', String(q.n)));
-    go.appendChild(el('span', 'lchip-t', titleFor(q.n, L)));
-    go.setAttribute('aria-label', trf('Go to {0}', stationName(q.n)));
-    go.addEventListener('click', function () { setMap(false); goTo(q.n); });
+    go.appendChild(el('span', 'lchip-n', String(isl)));
+    go.appendChild(el('span', 'lchip-t', titleFor(isl, L)));
+    spoken(go, trf('Go to {0}', stationName(isl)));
+    go.addEventListener('click', function () { setMap(false); goTo(isl); });
     if (!ok) foot.appendChild(go);
     if (after) {
       var c = el('button', 'btn small', 'Continue');
@@ -4310,7 +4641,7 @@
     if (askFor !== active && !overview && !testing) {
       askFor = active;
       var k = effLens() === 'expert' ? 0 : pickRecall(active);
-      ask = k ? { n: k, order: shuffled(betOf(defs[k]).options.length), picked: -1 } : null;
+      ask = k ? { n: k, order: shuffled(recallItem(k).options.length), picked: -1 } : null;
       box.setAttribute('data-key', '');
     }
     var on = !!ask && effLens() !== 'expert';
@@ -4376,6 +4707,17 @@
       if (seen[n] && defs[n].notYet && !(defs[n].notYetAt && seen[Math.round(Number(defs[n].notYetAt))])) open++;
     }
     box.appendChild(el('p', 'log-sum', trf('Found: {0} · Islands visited: {1} · Questions open: {2}', found, visited, open)));
+    // "Copy my log": the counts as plain text, to hand to a teacher. Nothing the visitor typed is in it.
+    var cp = el('button', 'btn small', 'Copy my log'), cpNote = el('p', 'xnote');
+    cp.type = 'button';
+    cp.id = 'btn-log-copy';
+    cpNote.id = 'log-note';
+    cpNote.setAttribute('role', 'status');
+    cp.addEventListener('click', function () { copyText(logText(), 'Log copied. It holds numbers only: nothing you typed.', cpNote); });
+    var cpRow = el('div', 'log-copy');
+    cpRow.appendChild(cp);
+    cpRow.appendChild(cpNote);
+    box.appendChild(cpRow);
     if (!visited) box.appendChild(el('p', 'log-empty', 'Your log is empty. It fills as you win quests: each one adds what you found, and each island leaves a question open.'));
     // Your tools: one row a tool, one cell an island where it is used; a cell fills when the island is visited.
     if (list(PW.tools).length) {
@@ -4383,7 +4725,7 @@
       secT.appendChild(el('h3', 'map-part-name', 'Your tools'));
       list(PW.tools).forEach(function (t) {
         if (!t || !t.id) return;
-        var row = el('div', 'tool-row'), cells = el('span', 'tool-cells'), got = 0, isl = list(t.islands).filter(function (m) { return defs[m]; });
+        var row = el('div', 'tool-row'), cells = el('span', 'tool-cells'), got = 0, isl = list(t.islands).filter(exists);
         row.style.setProperty('--c', css(t.color));
         isl.forEach(function (m) {
           var c = el('button', 'tool-cell' + (seen[m] ? ' on' : ''), String(m));
@@ -4404,14 +4746,14 @@
       box.appendChild(secT);
     }
     // Check yourself: up to three questions, the ones that are due first.
-    var pool = Object.keys(recall).map(Number).filter(function (k) { return betOf(defs[k]); });
+    var pool = Object.keys(recall).filter(recallItem);
     pool.sort(function (a, b) { return recall[a].due - recall[b].due; });
     if (pool.length) {
       var sec0 = el('section', 'log-check');
       sec0.appendChild(el('h3', 'map-part-name', 'Check yourself'));
       var keep = pool.slice(0, 3).join(',');
       if (logQuiz.key !== keep || logQuiz.every(function (q) { return q.picked >= 0; })) {
-        logQuiz = pool.slice(0, 3).map(function (k) { return { n: k, order: shuffled(betOf(defs[k]).options.length), picked: -1 }; });
+        logQuiz = pool.slice(0, 3).map(function (k) { return { n: k, order: shuffled(recallItem(k).options.length), picked: -1 }; });
         logQuiz.key = keep;
       }
       logQuiz.forEach(function (q) { sec0.appendChild(quizEl(q, null, false)); });
@@ -4431,6 +4773,57 @@
     if (target && target.getBoundingClientRect) box.scrollTop = target.getBoundingClientRect().top - box.getBoundingClientRect().top - 6;
   }
 
+  // The log as plain text, in English like the data export: counts and island numbers, no name, nothing typed.
+  function logText() {
+    var n, vis = [], won = [], lines = 0, right = [], wrong = [], rec = [], tl = [], tk = [], gs = [], sc = [], yr = [], yw = [];
+    for (n = 1; n <= N; n++) {
+      if (!defs[n]) continue;
+      if (seen[n]) vis.push(n);
+      if (stamps[n]) won.push(n);
+      lines += foundOn(n);
+      var b = betOf(defs[n]);
+      if (b && bets[n] !== undefined) (bets[n] === Math.round(Number(b.right)) ? right : wrong).push(n);
+      ['', 'w'].forEach(function (w) {
+        var r = recall[w + n];
+        if (r && (r.ok || r.no)) rec.push(n + (w ? ' why' : '') + ': ' + (r.ok || 0) + ' right, ' + (r.no || 0) + ' wrong');
+      });
+      var T = tasksOf(n, true), y = whyOf(defs[n]);
+      if (T && T.st.tries.concat(T.st.won, T.st.seen).some(Boolean)) {
+        var seenOnly = T.st.seen.filter(function (x, i) { return x && !T.st.won[i]; }).length;
+        tk.push(n + ': ' + T.st.won.filter(Boolean).length + ' of ' + T.list.length + (seenOnly ? ' (' + seenOnly + ' seen, not won)' : ''));
+        T.list.forEach(function (t, i) {
+          var kind = taskKind(t);
+          if (kind === 'guess' && T.st.tries[i]) gs.push(n + ' task ' + (i + 1) + ': ' + T.st.tries[i] + ' tries, ' + T.st.miss[i] + ' misses');
+          if (kind === 'score' && T.st.best[i] !== null) sc.push(n + ' task ' + (i + 1) + ': ' + taskNum(T.st.best[i], t.score.unit) + ' in ' + T.st.tries[i] + ' attempts');
+        });
+      }
+      if (y && whys[n] !== undefined) (whys[n] === y.answer ? yr : yw).push(n);
+    }
+    list(PW.tools).forEach(function (t) {
+      if (!t || !t.id) return;
+      var isl = list(t.islands).filter(exists);
+      tl.push(String(t.name) + ' ' + isl.filter(function (m) { return seen[m]; }).length + '/' + isl.length);
+    });
+    function nums(a) { return a.length + (a.length ? ' (' + a.join(', ') + ')' : ''); }
+    return ['Science Trail log',
+      'Date: ' + dateKey(),
+      'Language: ' + i18n.lang,
+      'Lens: ' + lens,
+      'Checked tasks: ' + (tasksOn() ? 'On' : 'Off'),
+      'Islands visited: ' + nums(vis),
+      'Quests won: ' + nums(won),
+      'Lines found: ' + lines,
+      'Bets right: ' + nums(right),
+      'Bets wrong: ' + nums(wrong),
+      'Recall answers by island: ' + (rec.length ? rec.join('; ') : 'none'),
+      'Tasks won by island: ' + (tk.length ? tk.join('; ') : 'none'),
+      'Number predictions: ' + (gs.length ? gs.join('; ') : 'none'),
+      'Best scores: ' + (sc.length ? sc.join('; ') : 'none'),
+      'Why right on the first pick: ' + nums(yr),
+      'Why wrong on the first pick: ' + nums(yw),
+      'Tools met: ' + (tl.length ? tl.join('; ') : 'none')].join('\n');
+  }
+
   function logRow(n, L) {
     var def = defs[n], row = el('div', 'log-row' + (seen[n] ? '' : ' unseen'));
     var head = el('button', 'log-head');
@@ -4446,6 +4839,15 @@
       if (!q.st.won[i] || !step.win) return;
       any = true;
       ul.appendChild(el('li', '', String(step.win)));
+    });
+    // Checked tasks won here, each with its best number where it has one.
+    var T = tasksOf(n, true);
+    if (T) T.list.forEach(function (t, i) {
+      if (!T.st.won[i]) return;
+      any = true;
+      var li = el('li', '', String(t.text));
+      if (taskKind(t) === 'score' && T.st.best[i] !== null) li.appendChild(el('span', 'log-best', trf('Your best: {0}', taskNum(T.st.best[i], t.score.unit))));
+      ul.appendChild(li);
     });
     if (any) row.appendChild(ul);
     else row.appendChild(el('p', 'log-none', hookOf(def)));
@@ -4481,7 +4883,7 @@
     toolsOf = {};
     list(PW.tools).forEach(function (t) {
       if (!t || !t.id) return;
-      list(t.islands).forEach(function (n) { n = Math.round(Number(n)); if (defs[n]) (toolsOf[n] = toolsOf[n] || []).push(t); });
+      list(t.islands).forEach(function (n) { n = Math.round(Number(n)); if (exists(n)) (toolsOf[n] = toolsOf[n] || []).push(t); });
     });
   }
   // How many islands of this tool the visitor has been to, up to and including island n.
@@ -4628,16 +5030,114 @@
     if (ui.ghostText) ui.ghostText.textContent = on ? String(g.text) : '';
     if (ui.ghostGo) {
       var of = on ? Math.round(Number(g.of)) : 0;
-      if (!(of >= 1 && of < active && defs[of])) of = 0;
+      if (!(of >= 1 && of < active && exists(of))) of = 0;
       ui.ghostGo.hidden = !of;
       ui.ghostGo.textContent = '';
       if (of) {
         ui.ghostGo.appendChild(el('span', 'open-go-n', String(of)));
         ui.ghostGo.appendChild(el('span', '', titleFor(of, effLens())));
-        ui.ghostGo.setAttribute('aria-label', trf('Go to {0}', stationName(of)));
+        spoken(ui.ghostGo, trf('Go to {0}', stationName(of)));
         ui.ghostGo.onclick = function () { goTo(of); };
       }
     }
+  }
+
+  // ---- the text layer: the island as it is now, in words
+  //
+  // Built from what the island already says (name, question, text, control labels, readout, tool notes, ghost
+  // caption): a list of English sentences, each translated on its own like any other text of the page.
+  function describeParts(n) {
+    var def = defs[n], out = [];
+    if (!def) return out;
+    var p = params[n], L = n === active ? effLens() : lens, xp = L === 'explore';
+    var top = xp ? 1 : (L === 'study' ? 2 : 3);
+    out.push(trf('Island {0} of {1}: {2}.', n, N, titleFor(n, L)));
+    var lead = xp ? hookOf(def) : String(def.tagline || '');
+    if (lead) out.push(lead);
+    var text = String((xp && def.explore && def.explore.text) || def.text || '');
+    if (text) out.push(text);
+    var rows = [];
+    modeControls(def, p).forEach(function (mc) {
+      var c = mc.c, v = p[c.key], t;
+      if (mc.lvl > top || c.type === 'button') return;
+      t = valueText(c, v);
+      rows.push(trf('{0}: {1}.', xp && c.plain ? String(c.plain) : String(c.label), t));
+    });
+    if (rows.length) { out.push('Settings now:'); out = out.concat(rows); }
+    if (built[n] && !testing) {
+      rows = readoutRows(n).map(function (r) { return trf('{0}: {1}.', r[0], r[1]); });
+      if (rows.length) { out.push('Readings now:'); out = out.concat(rows); }
+      if (snd.on && def.soundNote && typeof def.sound === 'function') out.push(String(def.soundNote));     // what the sound means, in words
+      if (def.tools && typeof def.tools === 'object') Object.keys(def.tools).forEach(function (id) {
+        var d = null;
+        try { d = typeof def.tools[id] === 'function' ? def.tools[id].call(def.tools, p) : null; } catch (e) { d = null; }
+        if (d && d.note) out.push(String(d.note));
+      });
+    }
+    var g = def.ghost;
+    if (g && g.text && p.ghost === true && list(def.controls).every(function (c) { return !c || c.key !== 'ghost' || whenOk(c, p); })) out.push(String(g.text));
+    return out;
+  }
+
+  // A control's value in words: On or Off, the option's label, or the number with its unit.
+  function valueText(c, v) {
+    if (c.type === 'toggle') return v ? 'On' : 'Off';
+    if (c.type === 'select') {
+      var t = String(v);
+      optionList(c).forEach(function (o) { if (o.value === v) t = o.label; });
+      return t;
+    }
+    var d = decimals(c.step), same = Math.abs(v - Number(Number(v).toFixed(d))) < 1e-9;
+    return (same ? Number(v).toFixed(d) : numText(v)) + (c.unit ? (c.unit === '°' ? '°' : ' ' + c.unit) : '');
+  }
+
+  PW.describe = function (n) {
+    n = n === undefined ? active : Math.round(Number(n));
+    return describeParts(n).map(function (s) { return tr(s) + gapAfter(s); }).join('').trim();
+  };
+  // A tagline or a note may end without a full stop: one goes in between it and the next sentence.
+  function gapAfter(s) { return /[.!?:…]\s*$/.test(s) ? ' ' : '. '; }
+
+  // The readout rows the lens shows for island n, as [label, value] strings.
+  function readoutRows(n) {
+    var def = defs[n], rows = def && built[n] ? safe(def, 'readout', [params[n]]) : null;
+    var keep = (n === active ? effLens() : lens) === 'explore' ? clamp(Math.round(Number(def && def.readoutCore)) || 2, 1, 5) : 5;
+    return list(rows).filter(function (r) { return Array.isArray(r); }).slice(0, keep).map(function (r) { return [String(r[0]), String(r[1])]; });
+  }
+
+  // #scene-desc: what the 3D view's description points to. Rewritten when the island, the lens or the language
+  // changes and when a control settles, never every frame.
+  function syncDesc() {
+    if (!ui.desc) return;
+    ui.desc.textContent = '';
+    if (overview) return;
+    describeParts(active).forEach(function (s) {
+      ui.desc.appendChild(el('span', '', s));
+      ui.desc.appendChild(document.createTextNode(gapAfter(s)));
+    });
+  }
+
+  // After a control settles, the live region reads out the readout rows that changed: one second after the last
+  // move, never during a drag, at most one message every two seconds, nothing in a hidden tab.
+  var settle = { timer: 0, base: null, n: 0, held: false, shown: null, shownFor: 0 };
+  function controlMoved() {
+    if (!ui.live || testing) return;
+    if (!settle.base || settle.n !== active) { settle.base = settle.shownFor === active && settle.shown ? settle.shown : readoutRows(active); settle.n = active; }
+    clearTimeout(settle.timer);
+    settle.timer = setTimeout(controlSettled, 1000);
+  }
+  function controlSettled() {
+    if (!settle.base) return;
+    if (settle.n !== active || overview || document.hidden) { settle.base = null; return; }
+    var wait = settle.held ? 300 : 2000 - (clockNow() - saidAt);
+    if (wait > 0) { clearTimeout(settle.timer); settle.timer = setTimeout(controlSettled, Math.min(wait, 2000)); return; }
+    var was = {}, out = [];
+    settle.base.forEach(function (r) { was[r[0]] = r[1]; });
+    settle.base = null;
+    readoutRows(active).forEach(function (r) { if (was[r[0]] !== r[1]) out.push(trf('{0}: {1}.', r[0], r[1])); });
+    syncDesc();
+    if (tableOpen) renderTable();
+    if (out.length) say(out);
   }
 
   function restartAnim(node, cls) {
@@ -4702,6 +5202,594 @@
     }, 6000);
   }
 
+  // ---- tasks: checked steps for Study and Expert, and the island's "why"
+  //
+  // def.tasks = [{ text, guess | done | score, at, hint }]: a number to predict before the run, a thing to do, or a
+  // number to push as far as it goes. def.why = { q, options, answer, because }: a second question, asked once the
+  // island's first check is won. All optional; "Checked tasks: Off" in the map drawer puts Study back as it was.
+  function tasksOn() { return storeGet(TASKS_STORE) !== '0'; }
+
+  function taskKind(t) {
+    if (!t || !t.text) return '';
+    if (t.guess && typeof t.guess.value === 'function') return 'guess';
+    if (t.score && typeof t.score.value === 'function') return 'score';
+    return typeof t.done === 'function' ? 'done' : '';
+  }
+
+  // The tasks of island n with the visitor's record, or null. off: read them even when the switch is off (the log).
+  function tasksOf(n, off) {
+    var ts = (off || tasksOn()) ? list(defs[n] && defs[n].tasks).filter(taskKind).slice(0, 8) : [];
+    if (!ts.length) return null;
+    var st = taskState[n] || (taskState[n] = { won: [], seen: [], tries: [], miss: [], best: [] });
+    st.seen = st.seen || [];
+    ts.forEach(function (t, i) {
+      st.won[i] = !!st.won[i]; st.seen[i] = !!st.seen[i]; st.tries[i] = st.tries[i] || 0; st.miss[i] = st.miss[i] || 0;
+      if (typeof st.best[i] !== 'number') st.best[i] = null;
+    });
+    var now = taskNow[n];
+    if (!now) {
+      var first = -1;
+      ts.forEach(function (t, i) { if (first < 0 && !taskPassed(st, i)) first = i; });
+      // guess: the number locked in. last: what the card shows of the last attempt. seen: set-ups whose result has
+      // been on screen (run form). used: `then` set-ups locked in. m: misses since the task was (re)started.
+      // fresh: a control moved or the run restarted since the task came on show. own, sawNull, v0: a score attempt
+      // in the making (see checkTasks).
+      now = taskNow[n] = { show: first < 0 ? ts.length - 1 : first, guess: null, last: null, seen: [], used: [], m: 0, armed: false, note: '',
+        fresh: true, own: false, sawNull: false, v0: null, retry: false };
+    }
+    return { list: ts, st: st, now: now };
+  }
+
+  // A task is passed when it is won, or when its worked line has been shown after the set-ups ran out ("seen").
+  function taskPassed(st, i) { return !!(st.won[i] || (st.seen && st.seen[i])); }
+  // Another task comes on show: nothing of the one before carries over, and a run already going does not count.
+  function showTask(now, i) {
+    now.show = i; now.guess = null; now.last = null; now.note = ''; now.m = 0; now.used = []; now.retry = false;
+    now.fresh = false; now.own = false; now.sawNull = false; now.v0 = null; now.hintOn = false; now.let = ''; now.holdT = 0; now.cand = null;
+  }
+
+  function whyOf(def) {
+    var y = def && def.why;
+    if (!y || !y.q || !Array.isArray(y.options) || y.options.length < 3 || y.options.length > 4 || !Array.isArray(y.because)) return null;
+    var a = Math.round(Number(y.answer));
+    return a >= 0 && a < y.options.length ? { q: y.q, options: y.options, answer: a, because: y.because, explore: y.explore !== false } : null;
+  }
+
+  // The settings as one string: a prediction counts only for settings whose result has not been on screen.
+  function setupKey(n, p) {
+    p = p || params[n];
+    return list(defs[n].controls).filter(function (c) { return c && c.key !== undefined && c.type !== 'button'; })
+      .map(function (c) { return String(p[c.key]); }).join('|');
+  }
+
+  function taskNum(v, unit) { return tableNum(v) + (unit ? (unit === '°' || unit === '%' ? unit : ' ' + unit) : ''); }
+
+  // "Set it up": the task's own settings, taken like a link's (clamped, selects checked), on a fresh run that waits.
+  function applyAt(n, at) {
+    var q = atValues(n, at);
+    for (var k in q) params[n][k] = q[k];
+    touched[n] = true;
+  }
+  // The island's values with a set-up laid over them, as a new object: nothing on the island changes.
+  function atValues(n, at) {
+    var p = {}, k;
+    for (k in params[n]) p[k] = params[n][k];
+    list(defs[n].controls).forEach(function (c) {
+      if (!c || c.key === undefined || c.type === 'button' || !at || !Object.prototype.hasOwnProperty.call(at, c.key)) return;
+      var v = c.type === 'toggle' ? !!at[c.key] : (c.type === 'select' || lens !== 'expert' ? startValue(c, at[c.key]) : typedValue(c, Number(at[c.key])));
+      if (v !== undefined) p[c.key] = v;
+    });
+    return p;
+  }
+
+  // guess.then: the prediction is about a set-up the visitor is not at. The set-ups of the list, and the one to ask
+  // now: the first not yet locked in, or -1 when all are spent. Only a lock-in uses a set-up up.
+  function thenList(t) { return list(t && t.guess && t.guess.then).filter(function (o) { return o && typeof o === 'object'; }); }
+  function thenPick(n, t, now) {
+    var th = thenList(t), from = now.thenI || 0;
+    for (var j = 0; j < th.length; j++) {
+      var i = (from + j) % th.length;
+      if (now.used.indexOf(i) < 0) return i;
+    }
+    return -1;
+  }
+  // A set-up in words, from the labels and units of the controls it names: "Length: 2 m".
+  // With `from` (the anchor set-up of the task text) only what differs from it is listed. A minus is a true minus sign.
+  function thenWords(n, at, from) {
+    var q = atValues(n, at), f = from && typeof from === 'object' ? atValues(n, from) : null, out = [];
+    list(defs[n].controls).forEach(function (c) {
+      if (!c || c.key === undefined || c.type === 'button' || !Object.prototype.hasOwnProperty.call(at, c.key)) return;
+      if (f && Object.prototype.hasOwnProperty.call(from, c.key) && f[c.key] === q[c.key]) return;
+      out.push(trf('{0}: {1}', String(c.label), valueText(c, q[c.key]).replace(/-(?=[\d.])/g, '\u2212')));
+    });
+    return out;
+  }
+  // Keeps a box of the card in sight after it has grown: its foot is brought into the card's window, never at the
+  // cost of its head.
+  function keepInView(box) {
+    var sc = $('card-scroll');
+    if (!sc || !box || box.hidden) return;
+    var a = sc.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (b.top < a.top) sc.scrollTop -= a.top - b.top;
+    else if (b.bottom > a.bottom) sc.scrollTop += Math.min(b.bottom - a.bottom, b.top - a.top);
+  }
+
+  // The run starts again and waits: nothing of the result shows before the prediction is locked in.
+  function holdRun() {
+    restart();
+    setPaused(true);
+    renderReadout(); drawTools(); drawGraph();
+  }
+
+  // A control moved while a prediction is being made: the run waits for the lock-in.
+  function taskControlMoved(c) {
+    var T = effLens() === 'explore' ? null : tasksOf(active);
+    var w = whyNow[active];
+    if (w && w.done && w.open) { w.open = false; renderWhy(); }      // an answered "why" makes room for the controls
+    if (!T) return;
+    var now = T.now, t = T.list[now.show], kind = taskKind(t);
+    now.fresh = true;
+    now.holdT = 0;
+    if (kind === 'score') {
+      // The visitor's own change starts an attempt. A slider, select or toggle starts a new run; a button is its own
+      // start, and the number of the run before may still be on show: it must go, or change, before one counts.
+      // So nothing already in flight, and nothing the engine started, is ever counted.
+      var isBtn = !!c && c.type === 'button';
+      if (!isBtn) restart();
+      var v = taskCall(active, t.score.value, t.score);
+      now.own = true; now.btn = isBtn; now.sawNull = false; now.v0 = typeof v === 'number' && isFinite(v) ? v : null;
+      now.cand = null; now.candT = 0;
+      if (now.note) { now.note = ''; renderTasks(true); }
+      return;
+    }
+    if (kind !== 'guess' || T.st.won[now.show]) return;
+    var runForm = !thenList(t).length;
+    if (now.guess) {
+      // The set-up changed after the lock-in: the number that comes would not be the one predicted. The lock-in is
+      // taken back, with no miss; a `then` set-up is free again. A button is not a setting and changes nothing here.
+      if (c && c.type === 'button') return;
+      if (now.guess.then !== undefined) {
+        var u = now.used.indexOf(now.guess.then);
+        if (u >= 0) now.used.splice(u, 1);
+        now.thenI = now.guess.then;
+      }
+      now.guess = null; now.last = null;
+      now.note = SETUP_CHANGED;
+      if (runForm) holdRun();
+      renderTasks(true);
+      say(SETUP_CHANGED);
+      return;
+    }
+    if (!now.armed) return;
+    if (!runForm) return;      // the prediction is about another set-up: this one may run
+    now.note = ''; now.let = '';
+    holdRun();
+    renderTasks();
+  }
+  var DONE_HOLD = 1500, SCORE_STILL = 450;       // ms: a done state must last this long; a score must stand still this long
+  var SETUP_CHANGED = 'You changed the set-up. Predict again.';
+  var LET_RUN = 'You let this one run. Change a setting, then predict.';
+
+  function taskCall(n, fn, self) {
+    try { return fn.call(self, params[n]); }
+    catch (e) {
+      if (!questErr['t' + n]) { questErr['t' + n] = true; console.error('[Science Trail] station ' + n + ' failed in a task', e); }
+    }
+    return null;
+  }
+
+  // Like taskCall, with the values to judge given: a `then` set-up is judged before it is applied.
+  function taskCallWith(n, fn, self, p) {
+    try { return fn.call(self, p); }
+    catch (e) {
+      if (!questErr['t' + n]) { questErr['t' + n] = true; console.error('[Science Trail] station ' + n + ' failed in a task', e); }
+    }
+    return null;
+  }
+  var taskFold = false;       // the task box folded to its first line, for this session
+
+  function winTask(n, i, line) {
+    var T = tasksOf(n);
+    if (!T) return;
+    var first = !T.st.won[i];
+    T.st.won[i] = true;
+    if (T.st.seen) T.st.seen[i] = false;      // won now: no longer only "seen"
+    saveProgress();
+    if (n === active) { renderQuest(); restartAnim(ui.tasks, 'pop'); }
+    say(first ? ['Task done.'].concat(line || []) : [].concat(line || []));
+  }
+
+  // Four times a second, with the quest: has the task on show been done, or its number been measured?
+  function checkTasks() {
+    if (effLens() === 'explore') return;
+    var T = tasksOf(active);
+    if (!T) return;
+    var i = T.now.show, t = T.list[i], kind = taskKind(t), now = T.now, v, r;
+    renderTasks();      // "Set it up" goes once the controls sit on the set-up
+    if (kind === 'done') {
+      // Won by doing: a state that was already true when the step came on show does not count until a control moves or the run restarts.
+      if (T.st.won[i]) return;
+      // It must stay true for a moment with the controls at rest: a slider dragged through the answer does not win.
+      if (touched[active] && now.fresh && taskCall(active, t.done, t) === true) {
+        if (!now.holdT) now.holdT = clockNow();
+        if (clockNow() - now.holdT >= DONE_HOLD) { now.note = ''; now.holdT = 0; winTask(active, i, t.say ? String(t.say) : ''); return; }
+      } else now.holdT = 0;
+      // A run that cannot do it says so at once, for as long as that holds.
+      r = typeof t.none === 'function' ? taskCall(active, t.none, t) : '';
+      r = typeof r === 'string' ? r : '';
+      if (r !== now.note) { now.note = r; renderTasks(true); if (r) say(r); }
+      return;
+    }
+    var o = kind === 'guess' ? t.guess : t.score;
+    v = taskCall(active, o.value, o);
+    var have = typeof v === 'number' && isFinite(v);
+    if (kind === 'score') {
+      // An attempt is the first number of the run that the visitor's own change of a control started, while this
+      // task was on show. A run left over, or one from a link, a restart or the arrival, is not one.
+      if (!now.own) return;
+      if (!have) {
+        now.sawNull = true; now.cand = null;
+        r = typeof o.none === 'function' ? taskCall(active, o.none, o) : null;
+        if (typeof r === 'string' && r) { now.own = false; now.note = r; now.last = null; renderTasks(true); say(r); }      // this run does not count, and why
+        return;
+      }
+      if (!touched[active] || (now.btn && !now.sawNull && v === now.v0)) return;
+      // The number counts once it has stood still for half a second: at once on an island that needs no run, at the
+      // end of the run where the island holds its number back until then.
+      if (v !== now.cand) { now.cand = v; now.candT = clockNow(); return; }
+      if (clockNow() - now.candT < SCORE_STILL) return;
+      now.own = false;
+      now.note = '';
+      var low = o.better === 'low', b = T.st.best[i], goal = Number(o.goal);
+      if (b === null || (low ? v < b : v > b)) T.st.best[i] = v;
+      T.st.tries[i]++;
+      var hit = !isFinite(goal) || (low ? v <= goal : v >= goal);
+      now.last = { v: v, hit: hit };
+      if (active === dailyToday()) { daily.tries++; if (daily.best === null || (low ? v < daily.best : v > daily.best)) daily.best = v; }
+      if (hit && !T.st.won[i]) winTask(active, i, [trf('This run: {0}.', taskNum(v, o.unit))].concat(t.say ? [String(t.say)] : []));
+      else { saveProgress(); renderTasks(true); say(trf('This run: {0}.', taskNum(v, o.unit))); }
+      return;
+    }
+    var then = thenList(t);
+    if (!have) {
+      // A run that can no longer give the number frees the card at once: guess.none says so (with its reason, if
+      // it gives one); without it, 30 s with nothing.
+      if (now.guess && !T.st.won[i]) {
+        r = typeof o.none === 'function' ? taskCall(active, o.none, o) : (tActive > 30 ? true : null);
+        if (r === true || (typeof r === 'string' && r)) {
+          if (then.length && now.guess.then !== undefined) now.used.splice(now.used.indexOf(now.guess.then), 1);      // not a try: the set-up is not used up
+          now.guess = null;
+          now.last = { none: typeof r === 'string' ? r : NO_NUMBER };
+          renderTasks(true);
+          say(now.last.none);
+        }
+      }
+      return;
+    }
+    // Run form: the number is on screen now, so these settings are spent, whether or not a prediction was locked in.
+    if (!then.length) {
+      var key = setupKey(active);
+      if (now.seen.indexOf(key) < 0) {
+        now.seen.push(key); if (now.seen.length > 40) now.seen.shift();
+        // The visitor was making a prediction and let the run go on without locking in: say so at once.
+        if (now.armed && !now.guess && !now.last && !T.st.won[i]) { now.let = key; now.note = LET_RUN; renderTasks(true); say(LET_RUN); }
+      }
+    }
+    if (!now.guess || T.st.won[i]) return;
+    var said = now.guess.v, tol = Number(o.tol), tolAbs = Number(o.tolAbs) > 0 ? Number(o.tolAbs) : -1;
+    var off = Math.abs(said - v) / Math.max(Math.abs(v), 1e-12), ok = off <= tol || Math.abs(said - v) <= tolAbs, wrong = '', wrongBy = Infinity;
+    T.st.tries[i]++;
+    if (!ok) {
+      T.st.miss[i]++;
+      now.m++;
+      // A known wrong model that gives the number the visitor typed: its line says what went wrong.
+      list(o.wrong).forEach(function (wm) {
+        if (!wm || typeof wm.value !== 'function' || !wm.say) return;
+        var wv = taskCall(active, wm.value, wm);
+        if (typeof wv !== 'number' || !isFinite(wv)) return;
+        var wd = Math.abs(said - wv);
+        // Of the models that give the number typed, the nearest one speaks.
+        if ((wd / Math.max(Math.abs(wv), 1e-12) <= tol || wd <= tolAbs) && wd < wrongBy) { wrongBy = wd; wrong = String(wm.say); }
+      });
+    }
+    // No dead end: when the set-ups are spent (run form: after three misses) the worked line is shown and the task is "seen".
+    var spent = !ok && (then.length ? thenPick(active, t, now) < 0 : now.m >= 3);
+    if (spent) T.st.seen[i] = true;
+    now.last = { said: said, was: v, off: off, hit: ok, wrong: wrong, spent: spent };
+    now.guess = null;
+    var line = trf('You said {0}. It was {1}. You were {2} % off.', taskNum(said, o.unit), taskNum(v, o.unit), Math.round(off * 100));
+    if (ok) winTask(active, i, line);
+    else { saveProgress(); renderQuest(); say(['Not close enough.', line].concat(wrong ? [wrong] : [])); }
+  }
+
+  var NO_NUMBER = 'This run gives no number. Change a setting, then predict again.';
+
+
+  // The task box at the top of the Play tab, in Study and Expert: one task at a time.
+  function renderTasks(force) {
+    var box = ui.tasks, chip = ui.taskChip;
+    if (!box) return;
+    var T = effLens() === 'explore' || overview ? null : tasksOf(active);
+    box.hidden = !T;
+    if (!T) {
+      box.setAttribute('data-key', '');
+      if (chip) chip.hidden = true;
+      // No tasks: in Study and Expert the "why" still sits below the readout, clear of the controls; in Explore it
+      // keeps its place above them.
+      var low = effLens() !== 'explore' && !overview && ui.readout && ui.why && ui.readout.parentNode === ui.why.parentNode;
+      if (low) { if (ui.readout.nextElementSibling !== ui.why) ui.readout.parentNode.insertBefore(ui.why, ui.readout.nextSibling); }
+      else if (ui.why && ui.why.parentNode === box.parentNode && box.nextElementSibling !== ui.why) box.parentNode.insertBefore(ui.why, box.nextSibling);
+      return;
+    }
+    var now = T.now, i = now.show, t = T.list[i], kind = taskKind(t), won = T.st.won[i], seenOnly = !won && T.st.seen[i];
+    var o = kind === 'guess' ? t.guess : (kind === 'score' ? t.score : null);
+    var then = kind === 'guess' ? thenList(t) : [], ask = then.length && !won ? thenPick(active, t, now) : -1;
+    // Phone: one line in the card's first screen says a task is waiting; a tap brings it into view.
+    if (chip) {
+      chip.hidden = !(narrow() && !taskPassed(T.st, i));
+      if (!chip.hidden && chip._for !== active + ':' + i) { chip._for = active + ':' + i; chip.textContent = ''; chip.appendChild(el('span', 'task-chip-label', 'Task')); chip.appendChild(el('span', 'task-chip-text', 'Open the task')); }
+    }
+    // The task box sits right above the controls. The island's "why" goes below the readout, so that it never pushes
+    // the sliders out of the card; the task box has a button that leads to it.
+    var par = box.parentNode;
+    if (par && ui.why && ui.why.parentNode === par && ui.readout && ui.readout.parentNode === par && ui.readout.nextElementSibling !== ui.why) par.insertBefore(ui.why, ui.readout.nextSibling);
+    var atOn = kind === 'guess' && !then.length && t.at && typeof t.at === 'object' && setupKey(active, atValues(active, t.at)) === setupKey(active);
+    var key = [active, i, won, seenOnly, T.st.tries[i], now.guess ? 'g' : '', now.last ? 'l' : '', now.note, effLens(), ask, now.m, now.retry, taskFold, atOn, !!now.hintOn].join(':');
+    if (!force && box.getAttribute('data-key') === key) return;
+    var hadFocus = box.contains(document.activeElement), wasTall = box.hidden ? 0 : box.offsetHeight;
+    // A number being typed survives a redraw of the same task (the lock-in clears it itself).
+    var oldField = $('task-guess'), typed = oldField && box._for === active + ':' + i ? oldField.value : '';
+    box._for = active + ':' + i;
+    box.setAttribute('data-key', key);
+    box.textContent = '';
+    box.classList.toggle('won', won);
+    box.classList.toggle('folded', taskFold || (kind === 'guess' && (won || seenOnly) && !now.retry));      // a passed prediction keeps one line of its text
+    function btn(text, fn, cls) {
+      var b = el('button', cls || 'btn small', text);
+      b.type = 'button';
+      b.addEventListener('click', fn);
+      return b;
+    }
+    function line(cls, text) { var e = el('p', cls, text); box.appendChild(e); return e; }
+    function again() { renderQuest(); var f = box.querySelector('input, .quiz-foot button, button'); if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } } }
+    var L = now.last, unit = o && o.unit ? String(o.unit) : '', many = T.list.length > 1;
+    var state = won ? '✓ Task done' : seenOnly ? 'Task seen' : (kind === 'score' && T.st.tries[i] ? 'Best so far' : 'Task');
+    var head = el('div', 'task-head');
+    head.appendChild(el('span', 'quest-label', many ? trf('{0} · {1} of {2}', state, i + 1, T.list.length) : state));
+    var fold = btn(taskFold ? 'Open' : 'Fold', function () { taskFold = !taskFold; again(); }, 'btn small task-fold');
+    fold.setAttribute('aria-expanded', taskFold ? 'false' : 'true');
+    fold.setAttribute('aria-label', taskFold ? 'Open the task' : 'Fold the task');
+    head.appendChild(fold);
+    box.appendChild(head);
+    line('task-text', String(t.text));
+    if (taskFold) { if (String(t.text).indexOf('\\(') >= 0) typeset(box); return; }
+    var foot = el('div', 'quiz-foot');
+    var hasWhy = !!whyOf(defs[active]);
+    // "Next": on to the next task, or to the island's "why" after the last one.
+    function nextBtn() {
+      if (i < T.list.length - 1) return btn('Next', function () { showTask(now, i + 1); again(); });
+      return hasWhy ? btn('Next', function () { renderQuest(); if (ui.why && !ui.why.hidden) { try { ui.why.scrollIntoView({ block: 'nearest' }); } catch (e) { /* older browsers */ } var f = ui.why.querySelector('button'); if (f) f.focus(); } }) : null;
+    }
+    function restartTask() { now.last = null; now.guess = null; now.used = []; now.m = 0; now.retry = true; now.armed = true; again(); }
+    if (kind === 'guess') {
+      var how = o.how ? String(o.how) : '';
+      if (L && L.none) {
+        line('task-note', L.none);
+        foot.appendChild(btn('Try again', function () { now.last = null; now.armed = true; again(); }));
+      } else if (L) {
+        line('task-result', trf('You said {0}. It was {1}. You were {2} % off.', taskNum(L.said, unit), taskNum(L.was, unit), Math.round(L.off * 100)));
+        if (!L.hit) {
+          line('task-note', L.spent || !then.length ? 'Not close enough.' : 'Not close enough. The next prediction is for another set-up.');
+          if (L.wrong) line('task-note', L.wrong);
+          if (now.m >= 1 && t.hint && !(L.spent || now.m >= 2)) line('task-note', trf('Hint: {0}', String(t.hint)));
+        }
+        if (how && (L.hit || L.spent || now.m >= 2)) line('task-how', how);
+        if (!L.hit && L.spent) { var nb = nextBtn(); if (nb) foot.appendChild(nb); foot.appendChild(btn('Try again', restartTask)); }
+        else if (!L.hit) foot.appendChild(btn('Try again', function () { now.last = null; now.armed = true; again(); }));
+      } else if (!won && now.guess) {
+        line('task-result', trf('Locked in: {0}. The run decides.', taskNum(now.guess.v, unit)));
+      } else if (won || (seenOnly && !now.retry)) {
+        if (how) line('task-how', how);
+        if (!won) { var nb2 = nextBtn(); if (nb2 && i === T.list.length - 1) foot.appendChild(nb2); foot.appendChild(btn('Try again', restartTask)); }
+      } else {
+        if (then.length && ask >= 0) {
+          // The set-up to predict for, in words. Each part is its own element: a translation takes them one by one.
+          var su = el('p', 'task-setup');
+          su.appendChild(el('span', 'task-setup-label', 'Predict for this set-up:'));
+          // A set-up may carry its own words ("twice the herd size"), printed in place of the values.
+          var words = typeof then[ask].label === 'string' && then[ask].label ? [then[ask].label] : thenWords(active, then[ask], o.from);
+          if (!words.length) words = thenWords(active, then[ask]);
+          words.forEach(function (w, wi) { su.appendChild(document.createTextNode(wi ? ' · ' : ' ')); su.appendChild(el('span', 'task-setup-item', w)); });
+          box.appendChild(su);
+        }
+        var row = el('div', 'task-field'), lab = el('label', 'pin-guess-label', unit ? trf('Your prediction, in {0}', unit) : 'Your prediction'), inp = el('input', 'pin-guess');
+        inp.type = 'text';
+        inp.id = 'task-guess';
+        inp.inputMode = 'decimal';
+        inp.autocomplete = 'off';
+        inp.maxLength = 24;
+        lab.setAttribute('for', 'task-guess');
+        // Run form: typing starts the prediction; from here the run waits each time a control moves, until the lock-in.
+        inp.addEventListener('input', function () { if (!now.armed && !then.length) { now.armed = true; if (now.seen.indexOf(setupKey(active)) < 0) holdRun(); } });
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { lock(); e.preventDefault(); } });
+        var lock = function () {
+          var v = parseFloat(String(inp.value).replace(',', '.'));
+          var at = then.length ? atValues(active, then[ask]) : params[active];
+          var no = isFinite(v) && typeof o.ready === 'function' ? taskCallWith(active, o.ready, o, at) : '';
+          if (!isFinite(v)) now.note = 'Type a number first.';
+          else if (typeof no === 'string' && no) now.note = no;      // this set-up must not be predicted, and why
+          else if (then.length) {
+            // The set-up asked about is applied, clamped as a link's values are, and its first number decides.
+            now.note = '';
+            now.guess = { v: v, then: ask };
+            now.used.push(ask);
+            now.thenI = (ask + 1) % then.length;
+            applyAt(active, then[ask]);
+            buildControls(defs[active], effLens());
+            restart();
+            setPaused(false);
+            checkTasks();
+            if (now.guess) say(trf('Locked in: {0}. The run decides.', taskNum(v, unit)));
+          }
+          else if (now.seen.indexOf(setupKey(active)) >= 0) now.note = now.let === setupKey(active) ? LET_RUN : 'You have seen the result for these settings. Change one, then predict.';
+          else {
+            now.note = '';
+            now.guess = { v: v };
+            now.armed = true;
+            touched[active] = true;
+            restart();
+            setPaused(false);
+            say(trf('Locked in: {0}. The run decides.', taskNum(v, unit)));
+          }
+          var keep = now.note ? inp.value : '';
+          again();
+          var f = $('task-guess');
+          if (f && keep) { f.value = keep; }
+        };
+        if (typed) inp.value = typed;
+        row.appendChild(lab);
+        row.appendChild(inp);
+        row.appendChild(btn('Lock in', lock));
+        box.appendChild(row);
+        if (!then.length && t.at && typeof t.at === 'object' && !T.st.tries[i] && !atOn) foot.appendChild(btn('Set it up', function () {
+          applyAt(active, t.at);
+          now.armed = true;
+          now.note = '';
+          buildControls(defs[active], effLens());
+          holdRun();
+          again();
+        }));
+      }
+    } else if (kind === 'done') {
+      if (won && t.say) line('task-result', String(t.say));
+    } else {
+      if (L) line('task-result', trf('This run: {0}.', taskNum(L.v, unit)));
+      if (won && t.say) line('task-result', String(t.say));
+      var mine = T.st.best[i], ours = Number(o.best), low = o.better === 'low';
+      if (mine !== null) {
+        var both = el('p', 'task-note');
+        both.appendChild(el('span', '', trf('Your best: {0}.', taskNum(mine, unit))));
+        if (isFinite(ours)) { both.appendChild(document.createTextNode(' ')); both.appendChild(el('span', '', trf('Best we found: {0}.', taskNum(ours, unit)))); }
+        box.appendChild(both);
+        if (isFinite(ours) && (low ? mine < ours : mine > ours)) line('task-note', 'You beat our best.');
+        else if (isFinite(ours) && Math.abs(mine - ours) <= 0.02 * Math.abs(ours)) line('task-note', 'That is about as far as we got.');
+      }
+      if (active === dailyToday() && daily.tries > 0) {
+        var dn = el('span', 'xnote');
+        dn.setAttribute('role', 'status');
+        foot.appendChild(btn('Copy result', function () { copyText(dailyText(), 'Result copied. It does not give your settings away.', dn); }));
+        foot.appendChild(dn);
+      }
+    }
+    if (now.note) { var nt = line('task-note bad', now.note); nt.setAttribute('role', 'status'); }
+    // A task to do or a number to push: the hint is there on demand.
+    if ((kind === 'done' || kind === 'score') && t.hint && !won) {
+      if (now.hintOn) line('task-note', trf('Hint: {0}', String(t.hint)));
+      var hb = btn('Hint', function () { now.hintOn = !now.hintOn; renderQuest(); var f = box.querySelector('.task-hint'); if (f) f.focus(); }, 'btn small task-hint');
+      hb.setAttribute('aria-expanded', now.hintOn ? 'true' : 'false');
+      foot.appendChild(hb);
+    }
+    // The island's "why" waits below the readout: one button leads to it.
+    if (hasWhy && whys[active] === undefined && taskPassed(T.st, 0) && !(L && L.spent && i === T.list.length - 1)) foot.appendChild(btn('Why?', function () {
+      if (!ui.why || ui.why.hidden) return;
+      try { ui.why.scrollIntoView({ block: 'nearest' }); } catch (e) { /* older browsers */ }
+      var f = ui.why.querySelector('button'); if (f) f.focus();
+    }));
+    if (many) {
+      if (i > 0) foot.appendChild(btn('Earlier task', function () { showTask(now, i - 1); again(); }));
+      if (i < T.list.length - 1 && taskPassed(T.st, i) && !(L && L.spent)) foot.appendChild(btn('Next task', function () { showTask(now, i + 1); again(); }));
+    }
+    if (foot.firstChild) box.appendChild(foot);
+    if (String(t.text).indexOf('\\(') >= 0) typeset(box);
+    if (hadFocus && !box.contains(document.activeElement)) { var f2 = box.querySelector('button, input'); if (f2) { try { f2.focus({ preventScroll: true }); } catch (e) { f2.focus(); } } }
+    if (wasTall && box.offsetHeight > wasTall + 2) keepInView(box);
+  }
+
+  // The island's "why": asked once its first check is won (Explore: the quest; Study and Expert: the first task,
+  // or the quest where there are no tasks). The first pick is the one kept; a wrong pick shows why it fails and
+  // the others stay open. Never beside a bet still to place or a question from earlier.
+  var whyNow = {};            // n -> { picked: [indices tried this visit], done }
+  var whyUnfold = {};         // n -> true: the folded "why" of an island with no tasks has been opened
+  function renderWhy() {
+    var box = ui.why;
+    if (!box) return;
+    var y = overview ? null : whyOf(defs[active]), n = active, xp = effLens() === 'explore';
+    if (y && xp && !y.explore) y = null;         // an island may keep its "why" out of Explore
+    var T = y && !xp ? tasksOf(n) : null;
+    // Study and Expert on an island with no tasks: the "why" is on offer from arrival, folded to its question.
+    var free = !!y && !xp && !T;
+    var earned = !!y && (T ? taskPassed(T.st, 0) : (free || !!stamps[n]));
+    var betOpen = ui.bet && !ui.bet.hidden && bets[n] === undefined;
+    var w = whyNow[n];
+    var on = earned && !ask && !betOpen && (whys[n] === undefined || !!w);
+    box.hidden = !on;
+    var folded = free && !w && !whyUnfold[n];
+    var key = on ? n + ':' + (w ? w.picked.join(',') + (w.open ? 'o' : 'c') : '') + (free ? (folded ? 'F' : 'U') : '') : '';
+    if (box.getAttribute('data-key') === key) return;
+    box.setAttribute('data-key', key);
+    box.textContent = '';
+    box.classList.remove('right', 'wrong', 'shut');
+    if (!on) return;
+    w = w || { picked: [], done: false, open: true };
+    box.classList.toggle('right', w.done);
+    if (w.done) {
+      // Answered: one line, the question with its tick. A press opens the answer again.
+      box.classList.toggle('shut', !w.open);
+      var top = el('button', 'why-line');
+      top.type = 'button';
+      top.setAttribute('aria-expanded', w.open ? 'true' : 'false');
+      top.appendChild(el('span', 'bet-label', '✓ Right'));
+      top.appendChild(el('span', 'why-q', String(y.q)));
+      top.addEventListener('click', function () { w.open = !w.open; renderWhy(); var f = box.querySelector('button'); if (f) f.focus(); });
+      box.appendChild(top);
+      if (w.open) {
+        box.appendChild(el('p', 'bet-mine', String(y.options[y.answer])));
+        if (y.because[y.answer]) box.appendChild(el('p', 'bet-miss', String(y.because[y.answer])));
+      }
+      return;
+    }
+    if (free && !w.picked.length) {
+      // One line, the question: a press opens the options, another folds them away again.
+      box.classList.toggle('shut', folded);
+      var ask1 = el('button', 'why-line');
+      ask1.type = 'button';
+      ask1.setAttribute('aria-expanded', folded ? 'false' : 'true');
+      ask1.appendChild(el('span', 'bet-label', 'Why?'));
+      ask1.appendChild(el('span', 'why-q', String(y.q)));
+      ask1.addEventListener('click', function () { whyUnfold[n] = folded; renderWhy(); var f = box.querySelector('button'); if (f) f.focus(); if (folded) keepInView(box); });
+      box.appendChild(ask1);
+      if (folded) return;
+    } else {
+      box.appendChild(el('span', 'bet-label', 'Why?'));
+      box.appendChild(el('p', 'quiz-q', String(y.q)));
+    }
+    var last = w.picked.length ? w.picked[w.picked.length - 1] : -1;
+    if (last >= 0) {
+      box.appendChild(el('p', 'bet-miss', trf('Not "{0}". {1}', String(y.options[last]), String(y.because[last] || ''))));
+    }
+    var row = el('div', 'bet-row');
+    y.options.forEach(function (text, i) {
+      if (w.picked.indexOf(i) >= 0) return;
+      var bt = el('button', 'btn bet-btn', String(text));
+      bt.type = 'button';
+      bt.addEventListener('click', function () {
+        whyNow[n] = w;
+        if (whys[n] === undefined) { whys[n] = i; saveBets(); enterRecall('w' + n); }
+        w.picked.push(i);
+        w.done = i === y.answer;
+        w.open = true;
+        say(w.done ? ['Right.', String(y.because[i] || '')] : [trf('Not "{0}". {1}', String(text), String(y.because[i] || ''))]);
+        renderWhy();
+        var f = box.querySelector('button');
+        if (f) { try { f.focus({ preventScroll: true }); } catch (e) { f.focus(); } }
+        keepInView(box);
+        restartAnim(box, 'pop');
+      });
+      row.appendChild(bt);
+    });
+    box.appendChild(row);
+  }
+
   function setText(node, text) {
     if (!node) return;
     clearMath(node);
@@ -4740,8 +5828,18 @@
     if (ui.tagline) { ui.tagline.textContent = def && def.tagline ? def.tagline : ''; ui.tagline.hidden = !(deepLens && def && def.tagline); }
     if (ui.law) { ui.law.textContent = def && def.law ? def.law : ''; ui.law.hidden = !(deepLens && def && def.law); }
     if (ui.text) {
-      ui.text.textContent = def ? (def.text || '') : 'This island is still being built.';
+      var fl = def ? null : fileOf[active];
+      ui.text.textContent = def ? (def.text || '') : !fl ? 'This island is still being built.'
+        : fl.state === 'failed' ? 'This island did not load. Check your connection, then try again.' : 'Loading…';
       ui.text.hidden = !deepLens && !!def;
+      if (!ui.retry && ui.text.parentNode) {
+        ui.retry = el('button', 'btn small', 'Try again');
+        ui.retry.type = 'button';
+        ui.retry.id = 'card-retry';
+        ui.retry.addEventListener('click', function () { wantIsland(active); renderCard(); });
+        ui.text.parentNode.insertBefore(ui.retry, ui.text.nextSibling);
+      }
+      if (ui.retry) ui.retry.hidden = !(fl && fl.state === 'failed');
     }
     syncSaw();
     renderQuest();
@@ -4777,10 +5875,11 @@
     }
     if (ui.restart) ui.restart.disabled = !def;
     if (ui.pause) ui.pause.disabled = !def;
-    // Expert only: the seed row, the copy row, and Step while paused.
+    // Expert only: the seed row, and Step while paused. "Copy link" is there in every lens.
     var xp = L === 'expert' && !!def;
     if (ui.seedRow) ui.seedRow.hidden = !xp;
-    if (ui.copyRow) ui.copyRow.hidden = !xp;
+    if (ui.copyRow) ui.copyRow.hidden = !def;
+    if (ui.copyNote) ui.copyNote.textContent = '';
     if (ui.seed) ui.seed.value = String(rng.seed);
     if (ui.fixed) ui.fixed.checked = rng.fixed;
     if (ui.stepBtn) ui.stepBtn.hidden = !(xp && paused);
@@ -4794,6 +5893,8 @@
     syncGraph();
     showActiveDot();
     showHint();
+    syncDesc();
+    syncRead();
   }
 
   // ---- lenses
@@ -4830,6 +5931,8 @@
     lensStored = true;
     storeSet(LENS_STORE, lens);
     if (!changed) { syncLensUi(); return; }
+    stopReading();
+    if (sweep.busy || sweep.open || sweep.show) { endSweep(false); sweep.open = false; }
     deeper = 0;
     if (lens === 'explore' && enterExplore(active)) restart();
     renderLens();
@@ -4861,6 +5964,7 @@
 
   function setPaused(on) {
     paused = !!on;
+    if (paused && snd.live) soundQuiet();
     if (!ui.pause) return;
     ui.pause.textContent = paused ? 'Resume' : 'Pause';
     ui.pause.classList.toggle('on', paused);
@@ -4893,6 +5997,7 @@
           : (onTour() && tour.indexOf(active) >= 0 ? 'Start the short tour' : 'Start at island ' + active);
       }
       syncLensUi();
+      syncDaily();
       ui.welcome.hidden = false;
       setBackdropInert(true);
     }
@@ -4920,7 +6025,7 @@
 
   // Tab stays inside the open panel.
   function trapTab(e) {
-    var stops = Array.prototype.slice.call(ui.welcome.querySelectorAll('button, summary')).filter(function (x) {
+    var stops = Array.prototype.slice.call(ui.welcome.querySelectorAll('button, summary, a[href]')).filter(function (x) {
       return !x.disabled && x.offsetParent !== null;
     });
     if (!stops.length) return;
@@ -4946,8 +6051,10 @@
         return [dt, dd];
       });
     }
+    settle.shown = []; settle.shownFor = active;      // what the visitor last saw, for the live region to compare with
     for (var i = 0; i < rows.length; i++) {
       var a = String(rows[i][0]), b = String(rows[i][1]);
+      settle.shown.push([a, b]);
       if (readoutNodes[i][0].textContent !== a) readoutNodes[i][0].textContent = a;
       if (readoutNodes[i][1].textContent !== b) readoutNodes[i][1].textContent = b;
     }
@@ -4965,6 +6072,7 @@
 
   function restart() {
     var def = defs[active];
+    if (taskNow[active]) taskNow[active].fresh = true;
     tActive = 0;
     fixAcc = 0;
     // Expert: the run starts again from the seed on show, and a paused demo stays paused, ready to be stepped.
@@ -5001,7 +6109,7 @@
     if (again) restart();
   }
 
-  // ---- Expert: copy and paste
+  // ---- copying: the link, the data, the log
 
   function settingsOf(n) {
     var vals = {};
@@ -5009,17 +6117,23 @@
     return { island: n, seed: rng.seed, values: vals };
   }
 
+  // The line beside the button just pressed (the card's, the graph's or the log's) says what happened.
+  var copyAt = null;
   function copyNote(text, bad) {
-    if (!ui.copyNote) return;
-    ui.copyNote.textContent = text;
-    ui.copyNote.classList.toggle('bad', !!bad);
+    var at = copyAt || ui.copyNote;
+    if (!at) return;
+    at.textContent = text;
+    at.classList.toggle('bad', !!bad);
   }
 
   // The clipboard, from inside the click. Where the page may not write to it, the text goes into a box to select.
-  function copyText(text, done) {
+  // at: the note beside the button pressed; the box moves under it.
+  function copyText(text, done, at) {
+    copyAt = at || ui.copyNote;
     var ok = function () { if (ui.copyBox) ui.copyBox.hidden = true; copyNote(done); };
     var fail = function () {
       if (!ui.copyBox) return;
+      if (copyAt && copyAt.parentNode) copyAt.parentNode.insertBefore(ui.copyBox, copyAt.nextSibling);
       ui.copyBox.value = text;
       ui.copyBox.hidden = false;
       try { ui.copyBox.focus(); ui.copyBox.select(); } catch (e) { /* the box is still there to select by hand */ }
@@ -5038,14 +6152,81 @@
     return String(Number(v.toPrecision(Math.fround(v) === v ? 7 : 12)));
   }
 
+  // What the island's data(p) returns now, or null if it has none or it is not { cols, rows }.
+  function dataOf(n) {
+    var def = defs[n];
+    if (sweep.show && sweep.n === n && n === active) return sweepData();
+    var d = def && built[n] && typeof def.data === 'function' ? guard(def, 'data', def.data, def, [params[n]]) : null;
+    return d && Array.isArray(d.cols) && Array.isArray(d.rows) ? d : null;
+  }
+
+  // The graph as a table: the same data, at most TABLE_ROWS rows evenly spaced, under one line per column
+  // giving its smallest and largest value and which way it goes from the first row to the last.
+  // It is a picture of the moment it was opened; it is drawn again when a control settles.
+  var TABLE_ROWS = 200, tableOpen = false;
+  function tableNum(v) { return typeof v === 'number' && isFinite(v) ? String(Number(v.toPrecision(4))) : String(v); }
+  function renderTable() {
+    var box = ui.tableBox, d = tableOpen && !overview ? dataOf(active) : null;
+    if (ui.btnData) {
+      ui.btnData.hidden = !(defs[active] && (typeof defs[active].data === 'function' || (sweep.show && sweep.n === active)));
+      ui.btnData.setAttribute('aria-expanded', tableOpen ? 'true' : 'false');
+    }
+    if (!box) return;
+    box.hidden = !d;
+    box.textContent = '';
+    if (!d) return;
+    var all = d.rows.length, step = all > TABLE_ROWS ? (all - 1) / (TABLE_ROWS - 1) : 1, shown = Math.min(all, TABLE_ROWS);
+    var sum = el('ul', 'graph-sum');
+    d.cols.forEach(function (name, j) {
+      var lo = Infinity, hi = -Infinity, first, last;
+      d.rows.forEach(function (r) { var v = Number(list(r)[j]); if (!isFinite(v)) return; if (first === undefined) first = v; last = v; if (v < lo) lo = v; if (v > hi) hi = v; });
+      if (first === undefined) return;
+      // From the first value to the last. A curve that comes back to where it began is not called flat.
+      var trend = hi === lo ? 'flat' : (Math.abs(last - first) <= 0.01 * (hi - lo) ? 'ends where it starts' : (last > first ? 'rising' : 'falling'));
+      sum.appendChild(el('li', '', trf('{0}: minimum {1}, maximum {2}, {3}.', String(name), tableNum(lo), tableNum(hi), trend)));
+    });
+    box.appendChild(sum);
+    var table = el('table'), cap = el('caption'), tr0 = el('tr'), body = el('tbody');
+    table.id = 'graph-table';
+    cap.appendChild(el('span', '', String(d.title || (ui.graphTitle && ui.graphTitle.textContent) || 'Data')));
+    if (all > shown) cap.appendChild(el('span', 'graph-cap-note', trf('Showing {0} of {1} rows, evenly spaced.', shown, all)));
+    table.appendChild(cap);
+    d.cols.forEach(function (name) { var th = el('th', '', String(name)); th.scope = 'col'; tr0.appendChild(th); });
+    var head = el('thead');
+    head.appendChild(tr0);
+    table.appendChild(head);
+    for (var i = 0; i < shown; i++) {
+      var r = list(d.rows[Math.round(i * step)]), row = el('tr');
+      for (var j = 0; j < d.cols.length; j++) row.appendChild(el('td', '', tableNum(r[j])));
+      body.appendChild(row);
+    }
+    table.appendChild(body);
+    box.appendChild(table);
+  }
+  // For the harvest: the title and column names of island n's data, sent through tr() so they are collected.
+  function tableStrings(n) {
+    buildStation(n);
+    var d = dataOf(n), out = d ? [String(d.title || '')].concat(d.cols.map(String)).filter(Boolean) : [];
+    var was = i18n.where;
+    i18n.where = n;
+    out.forEach(tr);
+    i18n.where = was;
+    return out;
+  }
+  function setTable(on) {
+    tableOpen = !!on;
+    if (tableOpen && !graphOpen()) setGraphOpen(true);
+    renderTable();
+  }
+
   // Tab-separated: one header line (island, seed, every control), then the island's data, or its readout.
   function dataText() {
     var def = defs[active], p = params[active], set = settingsOf(active);
     var head = ['Science Trail island ' + active + ': ' + def.title, 'seed=' + set.seed, 'fixed step=' + (rng.fixed ? 'on' : 'off')];
     Object.keys(set.values).forEach(function (k) { head.push(k + '=' + cellText(set.values[k])); });
     var lines = [head.join('\t')], count = 0, what = 'the readout';
-    var d = typeof def.data === 'function' ? guard(def, 'data', def.data, def, [p]) : null;
-    if (d && Array.isArray(d.cols) && Array.isArray(d.rows)) {
+    var d = dataOf(active);
+    if (d) {
       if (d.title) lines.push(String(d.title));
       lines.push(d.cols.join('\t'));
       d.rows.forEach(function (r) { lines.push(list(r).map(cellText).join('\t')); });
@@ -5057,15 +6238,14 @@
     return { text: lines.join('\n'), note: 'Copied ' + (what === 'data' ? count + ' rows of data' : 'the readout, ' + count + ' rows') + '.' };
   }
 
-  // Applies a pasted settings line to the island on show. Returns an error sentence, or '' when it went in.
+  // Applies a settings line ({ island, seed, values }, as JSON) to the island on show: for tests and the console.
+  // Returns an error sentence, or '' when it went in.
   function applySettings(text) {
     var o = null;
     try { o = JSON.parse(String(text).trim()); } catch (e) { o = null; }
-    if (!o || typeof o !== 'object' || !o.values || typeof o.values !== 'object') {
-      return 'That is not a settings line. Get one with "Copy settings".';
-    }
+    if (!o || typeof o !== 'object' || !o.values || typeof o.values !== 'object') return 'That is not a settings line.';
     var n = Math.round(Number(o.island));
-    if (n !== active) return 'These settings are for island ' + (n >= 1 && n <= N ? n + ', ' + titleFor(n, lens) : String(o.island)) + '. Go there, then paste.';
+    if (n !== active) return 'These settings are for island ' + String(o.island) + '.';
     var def = defs[active], p = params[active], took = 0;
     list(def.controls).forEach(function (c) {
       if (!c || c.key === undefined || !Object.prototype.hasOwnProperty.call(o.values, c.key)) return;
@@ -5076,13 +6256,13 @@
     touched[active] = true;
     renderCard();
     restart();
-    copyNote('Applied ' + took + ' settings and seed ' + rng.seed + '. The run has restarted.');
     return '';
   }
 
   function setOverview(on) {
     if (!renderer) return;          // no 3D view, nothing to look over
     on = !!on;
+    if (on) { soundQuiet(); stopReading(); syncDaily(); }
     if (on && voyage.on) setVoyage(false, true);  // the overview shows the helix: the voyage waits until it closes
     var turned = on !== overview;
     if (on && !overview && built[active]) {
@@ -5105,10 +6285,86 @@
     renderCard();
   }
 
-  function readHash() {
-    var m = /^#step-(\d+)$/.exec(window.location.hash || '');
+  // ---- the set-up link: #step-6&lens=study&lang=fr&seed=12&g=1.6&mode=moon
+  //
+  // After the island come, in any order, the lens, the language, the seed and control values of that island.
+  // Every part is untrusted: an unknown key is dropped, a number is clamped, a select value must be one of its options.
+  var LINK_KEYS = ['step', 'lens', 'lang', 'seed'];     // no control may use one of these as its key
+
+  function parseHash(hash) {
+    var parts = String(hash || '').replace(/^#/, '').split('&');
+    var m = /^step-(\d+)$/.exec(parts[0]);
     var n = m ? parseInt(m[1], 10) : 0;
-    return n >= 1 && n <= N ? n : 0;
+    if (!(n >= 1 && n <= N)) return null;
+    var o = { n: n, setup: parts.length > 1, values: {} };
+    for (var i = 1; i < parts.length && i <= 40; i++) {
+      var at = parts[i].indexOf('='), k, v;
+      if (at < 1) continue;
+      try { k = decodeURIComponent(parts[i].slice(0, at)); v = decodeURIComponent(parts[i].slice(at + 1)); } catch (e) { continue; }
+      if (k === 'lens') { if (LENSES.indexOf(v) >= 0) o.lens = v; }
+      else if (k === 'lang') { if (LANGS[v]) o.lang = v; }
+      else if (k === 'seed') { if (/^\d{1,10}$/.test(v)) o.seed = Number(v); }
+      else if (k !== 'step') o.values[k] = v;
+    }
+    return o;
+  }
+
+  // The values island n takes from a link: every control at its default, then the keys the link names.
+  // hard: Expert, where a number may use the control's whole typed range.
+  function linkValues(n, raw, hard) {
+    var p = defaults(defs[n]);
+    list(defs[n].controls).forEach(function (c) {
+      if (!c || c.key === undefined || c.type === 'button' || !Object.prototype.hasOwnProperty.call(raw, c.key)) return;
+      var t = raw[c.key], v;
+      if (c.type === 'toggle') v = t === '1' ? true : (t === '0' ? false : undefined);
+      else if (c.type === 'select') v = startValue(c, t);
+      else v = isFinite(parseFloat(t)) ? (hard ? typedValue(c, parseFloat(t)) : startValue(c, parseFloat(t))) : undefined;
+      if (v !== undefined) p[c.key] = v;
+    });
+    return p;
+  }
+
+  // The link to island n as it stands: lens, language, the seed where it counts (Expert), and each control
+  // value that is not the default. Buttons are click counts and stay out.
+  function linkHash(n, p, L) {
+    var h = '#step-' + n + '&lens=' + L + '&lang=' + i18n.lang;
+    if (L === 'expert') h += '&seed=' + rng.seed;
+    var def = defs[n], d = def ? defaults(def) : {};
+    list(def && def.controls).forEach(function (c) {
+      if (!c || c.key === undefined || c.type === 'button' || p[c.key] === d[c.key]) return;
+      var v = p[c.key];
+      h += '&' + encodeURIComponent(c.key) + '=' + encodeURIComponent(c.type === 'toggle' ? (v ? '1' : '0') : (typeof v === 'number' ? numText(v) : String(v)));
+    });
+    return h;
+  }
+
+  function linkText() {
+    var here = String(window.location.href || '').split('#')[0];
+    return here + linkHash(active, params[active], lens);
+  }
+
+  // Lands on what a link describes. A bare #step-N only travels, as it always has.
+  function applyLink(o) {
+    if (!o) return;
+    if (o.lang && o.lang !== i18n.lang) setLang(o.lang, true);
+    if (o.lens) setLens(o.lens);
+    if (o.n !== active || overview) goTo(o.n);
+    if (o.setup && !defs[active] && fileOf[active]) loads.link = o;      // taken up when the island's file is in
+    if (o.setup && defs[active]) {
+      if (o.seed !== undefined) setSeed(o.seed, false);
+      var p = params[active], v = linkValues(active, o.values, lens === 'expert');
+      list(defs[active].controls).forEach(function (c) { if (c && c.key !== undefined && c.type !== 'button') p[c.key] = v[c.key]; });
+      if (Object.keys(o.values).length) touched[active] = true;
+      if (lens === 'explore') enterExplore(active);
+      renderCard();
+      restart();
+    }
+    writeHash();      // the address goes back to the bare island: it is not rewritten while the visitor plays
+  }
+
+  function readHash() {
+    var o = parseHash(window.location.hash);
+    return o ? o.n : 0;
   }
 
   function writeHash() {
@@ -5133,7 +6389,12 @@
       if (lens === 'explore') graph.user = null;
       setPaused(false);
     }
+    if (changed) endSweep(false);
+    if (changed && snd.live) soundQuiet();
+    if (changed) stopReading();
     active = n;
+    loads.link = null;
+    wantIsland(n);                  // its file, if it is not in yet, comes now: the card says "Loading…" meanwhile
     markSeen(n);
     var reset = lens === 'explore' && enterExplore(n);
     buildStation(n);
@@ -5164,7 +6425,8 @@
       restart();
       if (voyage.on && !overview) { voyage.tr = null; beginTransition(from, n); showVoyageLine(from); }
       var dn = defs[n], line = lens === 'explore' ? hookOf(dn) : (dn && dn.tagline ? dn.tagline : '');
-      say(line ? trf('Island {0} of {1}: {2}. {3}', n, N, titleFor(n, lens), line) : trf('Island {0} of {1}: {2}.', n, N, titleFor(n, lens)));
+      // An island whose file is still on its way is announced when it comes in (enterLoaded).
+      if (dn || !fileOf[n]) say(line ? trf('Island {0} of {1}: {2}. {3}', n, N, titleFor(n, lens), line) : trf('Island {0} of {1}: {2}.', n, N, titleFor(n, lens)));
     } else if (reset) {
       renderCard();
       restart();
@@ -5174,6 +6436,438 @@
   }
 
   PW.goTo = goTo;
+
+  // ---- a daily island
+  //
+  // Among the islands that carry a score task, one is today's: picked by a hash of the local date, so it is the
+  // same for everyone that day. The welcome panel and the overview name it in one line. Tries and the best share
+  // of the day are kept under the date and start afresh the next day. Nothing counts days, nothing is lost by
+  // missing one. "Checked tasks: Off" hides it.
+  var daily = { date: '', n: 0, tries: 0, best: null };
+  function dateKey(d) {
+    d = d instanceof Date ? d : new Date();
+    function two(v) { return (v < 10 ? '0' : '') + v; }
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+  }
+  function scoreTask(n) {
+    var ts = list(defs[n] && defs[n].tasks).filter(taskKind).slice(0, 8);
+    for (var i = 0; i < ts.length; i++) if (taskKind(ts[i]) === 'score') return i;
+    return -1;
+  }
+  // The day's island for a date (a Date or 'YYYY-MM-DD'; today if none), or 0. It is known once every station file
+  // is in: before that the answer could differ from one visitor to the next.
+  PW.daily = function (date) {
+    var key = typeof date === 'string' ? date : dateKey(date), pool = [], h = 2166136261, i;
+    if (!allSettled()) return 0;
+    for (var n = 1; n <= N; n++) if (scoreTask(n) >= 0) pool.push(n);
+    if (!pool.length) return 0;
+    for (i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+    return pool[(h >>> 0) % pool.length];
+  };
+  function dailyToday() {
+    var key = dateKey();
+    if (daily.date !== key) { daily.date = key; daily.n = 0; daily.tries = 0; daily.best = null; }
+    if (!daily.n) daily.n = PW.daily(key);
+    return tasksOn() && daily.n ? daily.n : 0;
+  }
+  function goDaily() {
+    var n = dailyToday();
+    if (!n) return;
+    if (lens === 'explore') setLens('study');
+    goTo(n);
+    var T = tasksOf(n);
+    if (T) { if (T.now.show !== scoreTask(n)) T.now.fresh = false; T.now.show = scoreTask(n); T.now.last = null; T.now.guess = null; T.now.note = ''; T.now.scored = null; renderQuest(); }
+  }
+  function syncDaily() {
+    var n = dailyToday(), t = n ? defs[n].tasks.filter(taskKind)[scoreTask(n)] : null;
+    [ui.dailyW, ui.dailyO].forEach(function (box) {
+      if (!box) return;
+      box.hidden = !n;
+      box.textContent = '';
+      if (!n) return;
+      box.appendChild(el('span', 'daily-text', trf('Today\'s island: {0}, {1}.', n, titleFor(n, 'study'))));
+      box.appendChild(document.createTextNode(' '));
+      box.appendChild(el('span', 'daily-task', String(t.text)));
+      box.appendChild(document.createTextNode(' '));
+      var b = el('button', 'btn small', 'Go there');
+      b.type = 'button';
+      b.addEventListener('click', goDaily);
+      box.appendChild(b);
+      if (String(t.text).indexOf('\\(') >= 0) typeset(box);
+    });
+  }
+  // The day's result as a short text with no spoiler: the date, the island, the tries and the share, then the bare link.
+  function dailyText() {
+    var here = String(window.location.href).split('#')[0];
+    var T = tasksOf(daily.n, true), sc = T ? T.list[scoreTask(daily.n)].score : {};
+    return trf(isFinite(Number(sc.best)) ? 'Science Trail · {0} · Island {1} · {2} · best {3} · best we found {4}' : 'Science Trail · {0} · Island {1} · {2} · best {3}',
+      daily.date, daily.n, daily.tries === 1 ? '1 try' : trf('{0} tries', daily.tries), daily.best === null ? '' : taskNum(daily.best, sc.unit),
+      isFinite(Number(sc.best)) ? taskNum(Number(sc.best), sc.unit) : '') + '\n' + here + '#step-' + daily.n;
+  }
+
+  // ---- sweep: one reading against one slider
+  //
+  // Study and Expert, beside "Data". The engine takes nine evenly spaced values of one slider, every other control
+  // as it stands, and for each resets the island, runs it for the same simulated time in steps of 1/60 s, and reads
+  // the number at the start of one readout row. The runs are made in slices so the page stays alive; the visitor's
+  // own run is put back at the end. An island that cannot be reset and run like this says `sweep: false`.
+  var SWEEP_N = 9, SWEEP_T = 4;
+  var sweep = { n: 0, open: false, show: false, busy: false, run: 0, pts: null, secs: SWEEP_T, xl: '', yl: '', done: 0 };
+  function leadNum(text) {
+    // "4.05", "−3.2", "4.05e-3", "4.05×10⁻³", "4.05 × 10^-3".
+    var m = /^\s*([-+\u2212]?\d+(?:\.\d+)?)(?:e([-+\u2212]?\d+)|\s*[×x·]\s*10(?:\^([-+\u2212]?\d+)|([⁺⁻]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)))?/i.exec(String(text));
+    if (!m) return null;
+    var ex = m[2] || m[3] || '';
+    if (m[4]) ex = m[4].replace(/[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]/g, function (ch) { return '+-0123456789'.charAt('⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹'.indexOf(ch)); });
+    var v = Number((m[1] + (ex ? 'e' + ex : '')).replace(/\u2212/g, '-'));
+    return isFinite(v) ? v : null;
+  }
+  function sweepSliders(def, p, top) {
+    return modeControls(def, p).filter(function (mc) {
+      var c = mc.c;
+      return mc.lvl <= top && c.type !== 'toggle' && c.type !== 'select' && c.type !== 'button' && isFinite(Number(c.min)) && Number(c.max) > Number(c.min);
+    }).map(function (mc) { return mc.c; });
+  }
+  // The rows an island allows: a list, a function of the values giving one (the readout differs by mode), or null for all.
+  function sweepOnly(def, p) {
+    var sw = def && def.sweep, r = sw && typeof sw === 'object' ? sw.rows : null;
+    if (typeof r === 'function') { try { r = r.call(sw, p); } catch (e) { r = null; } }
+    return Array.isArray(r) ? r : null;
+  }
+  function sweepRows(n) {
+    var out = [];
+    // `sweep: { rows: [0, 2] }` names the readout rows that are results (0 is the first); without it every row with a number is offered.
+    var only = sweepOnly(defs[n], params[n]);
+    list(safe(defs[n], 'readout', [params[n]])).slice(0, 5).forEach(function (r, i) { if (Array.isArray(r) && leadNum(r[1]) !== null && (!only || only.indexOf(i) >= 0)) out.push({ i: i, label: String(r[0]) }); });
+    return out;
+  }
+  function sweepCan(n) {
+    var def = defs[n], L = effLens();
+    return !!def && built[n] && def.sweep !== false && L !== 'explore' && hasPanel(def) && typeof def.readout === 'function' &&
+      sweepSliders(def, params[n], L === 'study' ? 2 : 3).length > 0 && sweepRows(n).length > 0;
+  }
+  function sweepValue(c, i) { var lo = Number(c.min), hi = Number(c.max); return Number((lo + (hi - lo) * i / (SWEEP_N - 1)).toPrecision(6)); }
+  function sweepCopy(p) { var q = {}; for (var k in p) q[k] = p[k]; return q; }
+  function drawSweep(ctx, w, h) {
+    var xs = [], ys = [], lo = Infinity, hi = -Infinity, col = hudColors();
+    list(sweep.pts).forEach(function (pt) { xs.push(pt[0]); ys.push(pt[1] === null ? NaN : pt[1]); if (pt[1] !== null) { lo = Math.min(lo, pt[1]); hi = Math.max(hi, pt[1]); } });
+    if (!xs.length) return;
+    if (!(hi >= lo)) { lo = 0; hi = 1; }
+    var pad = hi > lo ? (hi - lo) * 0.08 : Math.max(Math.abs(hi) * 0.1, 0.5);
+    var ax = PW.axes(ctx, w, h, { xmin: xs[0], xmax: xs[xs.length - 1], ymin: lo - pad, ymax: hi + pad, xLabel: sweep.xl, yLabel: sweep.yl });
+    PW.plotLine(ctx, ax, xs, ys, col.text, 1.5);
+    PW.plotDots(ctx, ax, xs, ys, css(PW.levelColor(active)), 3.5);
+  }
+  function sweepData() {
+    return { title: trf('Sweep: {0} against {1}', sweep.yl, sweep.xl), cols: [sweep.xl, sweep.yl],
+      rows: list(sweep.pts).map(function (pt) { return [pt[0], pt[1] === null ? 'no number' : pt[1]]; }) };
+  }
+  function endSweep(keep) {
+    var was = sweep.busy;
+    sweep.run++;
+    sweep.busy = false;
+    if (!keep) { sweep.show = false; sweep.pts = null; }
+    if (was && defs[active]) restart();
+  }
+  function closeSweep() {
+    if (!sweep.open && !sweep.show && !sweep.busy) return;
+    endSweep(false);
+    sweep.open = false;
+    syncGraph();
+    drawGraph();
+  }
+  function runSweep(c, row) {
+    var n = active, def = defs[n], base = sweepCopy(params[n]), run = ++sweep.run;
+    var pts = [], i = 0, k = 0, q = null, steps = Math.round(SWEEP_T * 60), spent = 0, timed = 0, early = [];
+    function readNow() { var rows = list(safe(def, 'readout', [q])); return Array.isArray(rows[row.i]) ? leadNum(rows[row.i][1]) : null; }
+    function moved(a, b) { return a !== b && (a === null || b === null || Math.abs(a - b) > 0.01 * Math.max(Math.abs(a), Math.abs(b))); }
+    sweep.drift = 0;
+    sweep.busy = true; sweep.show = false; sweep.pts = null; sweep.done = 0; sweep.n = n;
+    sweep.xl = String(c.label) + (c.unit ? ' (' + c.unit + ')' : '');
+    sweep.yl = String(row.label);
+    soundQuiet();
+    renderSweep();
+    function slice() {
+      if (sweep.run !== run) return;
+      var t0 = clockNow();
+      while (clockNow() - t0 < 12) {
+        if (!q) { q = sweepCopy(base); q[c.key] = sweepValue(c, i); rng.state = rng.seed | 0; safe(def, 'reset', [q]); k = 0; early = []; }
+        var u0 = clockNow();
+        k++;
+        safe(def, 'update', [1 / 60, q, k / 60]);
+        // A slow island gets fewer steps, so that the nine runs stay near two seconds of work.
+        if (timed < 10) { spent += clockNow() - u0; if (++timed === 10) steps = clamp(Math.floor(2000 / SWEEP_N / Math.max(spent / 10, 0.001)), 30, steps); }
+        // The reading is a result only if it has stopped changing: it is also read a quarter and an eighth of the run
+        // before the end, and a run where it still moved by more than 1 % is counted and said in the caption.
+        if (timed >= 10 && (k === steps - Math.round(steps / 4) || k === steps - Math.round(steps / 8))) early.push(readNow());
+        if (k >= steps) {
+          var y = readNow();
+          if (early.some(function (e) { return moved(e, y); })) sweep.drift++;
+          pts.push([q[c.key], y]);
+          q = null;
+          sweep.done = ++i;
+          if (i >= SWEEP_N) {
+            sweep.pts = pts; sweep.secs = steps / 60; sweep.show = true;
+            endSweep(true);
+            if (ui.graphTitle) ui.graphTitle.textContent = 'Sweep';
+            renderSweep(); renderTable(); drawGraph();
+            say(trf('Sweep done: {0} runs.', SWEEP_N));
+            return;
+          }
+          renderSweep();
+          break;
+        }
+      }
+      setTimeout(slice, 0);
+    }
+    setTimeout(slice, 0);
+  }
+  // The rows on offer can change with the controls (`sweep.rows` as a function, a readout that differs by mode):
+  // the button and the open box follow, without redrawing a box that is still right.
+  function syncSweep() {
+    if (!ui.btnSweep || sweep.busy || !defs[active]) return;
+    var can = !overview && sweepCan(active);
+    var key = can ? active + ':' + sweepRows(active).map(function (r) { return r.i + r.label; }).join('|') + ':' + sweepSliders(defs[active], params[active], effLens() === 'study' ? 2 : 3).map(function (c) { return c.key; }).join('|') : '';
+    if (ui.btnSweep.hidden === !can && (!sweep.open || key === sweep.key)) return;
+    renderSweep();
+  }
+  function renderSweep() {
+    var box = ui.sweepBox, n = active, def = defs[n], can = !overview && sweepCan(n);
+    sweep.key = can ? n + ':' + sweepRows(n).map(function (r) { return r.i + r.label; }).join('|') + ':' + sweepSliders(def, params[n], effLens() === 'study' ? 2 : 3).map(function (c) { return c.key; }).join('|') : '';
+    if (ui.btnSweep) { ui.btnSweep.hidden = !can; ui.btnSweep.setAttribute('aria-expanded', sweep.open && can ? 'true' : 'false'); }
+    if (!box) return;
+    box.hidden = !(can && sweep.open);
+    box.textContent = '';
+    if (box.hidden) return;
+    function btn(text, fn) { var b = el('button', 'btn small', text); b.type = 'button'; b.addEventListener('click', fn); return b; }
+    if (sweep.busy) {
+      var st = el('p', 'xnote', trf('Run {0} of {1}…', Math.min(sweep.done + 1, SWEEP_N), SWEEP_N));
+      st.setAttribute('role', 'status');
+      box.appendChild(st);
+      box.appendChild(btn('Cancel', function () { endSweep(false); renderSweep(); drawGraph(); }));
+      return;
+    }
+    var cs = sweepSliders(def, params[n], effLens() === 'study' ? 2 : 3), rows = sweepRows(n);
+    function pick(id, label, items) {
+      var lab = el('label', 'sweep-label', label), sel = el('select', 'sweep-select');
+      sel.id = id;
+      lab.setAttribute('for', id);
+      items.forEach(function (t, i) { var o = el('option', '', t); o.value = String(i); sel.appendChild(o); });
+      box.appendChild(lab);
+      box.appendChild(sel);
+      return sel;
+    }
+    var sc = pick('sweep-slider', 'Slider', cs.map(function (c) { return String(c.label); }));
+    var sr = pick('sweep-row', 'Reading', rows.map(function (r) { return r.label; }));
+    var foot = el('div', 'graph-btns');
+    foot.appendChild(btn('Run the sweep', function () { runSweep(cs[Number(sc.value) || 0], rows[Number(sr.value) || 0]); }));
+    foot.appendChild(btn('Close', function () { closeSweep(); if (ui.btnSweep) ui.btnSweep.focus(); }));
+    box.appendChild(foot);
+    if (sweep.show && sweep.n === n) {
+      box.appendChild(el('p', 'xnote', trf('Each dot is one run of {0} s at that setting.', Number(sweep.secs.toFixed(1)))));
+      if (sweep.drift) box.appendChild(el('p', 'xnote bad', trf('In {0} of {1} runs this reading was still changing at the end: those dots show one moment of the run, not a result.', sweep.drift, SWEEP_N)));
+    }
+  }
+
+  // ---- read this card aloud
+  //
+  // "Read aloud" on the card speaks what the open tab says, in the page's language, with the browser's own speech
+  // synthesis. The button shows only where the browser has a voice for that language. Nothing is stored.
+  var reading = { on: false, run: 0 };
+  function speechVoice() {
+    var sy = window.speechSynthesis, tag = LANG_TAGS[i18n.lang] || 'en-US', best = null;
+    if (!sy || !window.SpeechSynthesisUtterance || !sy.getVoices) return null;
+    list(Array.prototype.slice.call(sy.getVoices() || [])).forEach(function (v) {
+      var l = String(v.lang || '').replace('_', '-').toLowerCase();
+      if (l === tag.toLowerCase()) best = best && String(best.lang).replace('_', '-').toLowerCase() === l ? best : v;
+      else if (!best && l.slice(0, 2) === tag.slice(0, 2)) best = v;
+    });
+    return best;
+  }
+  function syncRead() {
+    if (!ui.read) return;
+    ui.read.hidden = !defs[active] || overview || !speechVoice();
+    ui.read.setAttribute('aria-pressed', reading.on ? 'true' : 'false');
+  }
+  // The text of an element as it would be read: equations are not spelled out, a display equation is "equation".
+  function spokenLines(node) {
+    if (!node || node.hidden || !node.cloneNode) return [];
+    var c = node.cloneNode(true), i, e;
+    var gone = c.querySelectorAll('[hidden], button, input, select, .sr-only');
+    for (i = 0; i < gone.length; i++) if (gone[i].parentNode) gone[i].parentNode.removeChild(gone[i]);
+    var maths = c.querySelectorAll('mjx-container');
+    for (i = 0; i < maths.length; i++) {
+      e = maths[i];
+      // A short symbol in a sentence is read from MathJax's own MathML text ("m", "L"); anything longer is left out.
+      var mml = e.querySelector('mjx-assistive-mml'), sym = mml ? String(mml.textContent || '').trim() : '';
+      if (e.parentNode) e.parentNode.replaceChild(document.createTextNode(e.getAttribute('display') === 'true' ? ' ' + tr('equation') + '. ' : (sym.length <= 3 ? ' ' + sym + ' ' : ' ')), e);
+    }
+    var blocks = c.querySelectorAll('p, li, h2, h3, h4, div, dt, dd, summary, tr, figcaption');
+    for (i = 0; i < blocks.length; i++) blocks[i].appendChild(document.createTextNode('\n'));
+    return String(c.textContent || '').replace(/\\\[[\s\S]*?\\\]/g, ' ' + tr('equation') + '. ').replace(/\\\([\s\S]*?\\\)/g, ' ')
+      .split('\n').map(function (t) { return t.replace(/\s+/g, ' ').trim(); }).filter(Boolean);
+  }
+  function readingText() {
+    var out = spokenLines(ui.title);
+    if (tab === 'theory' && ui.pane.theory && !ui.pane.theory.hidden) return out.concat(spokenLines(ui.pane.theory));
+    [ui.hook, ui.tagline, ui.text, ui.quest, ui.tasks].forEach(function (e) { out = out.concat(spokenLines(e)); });
+    if (ui.open && !ui.open.hidden) out = out.concat(spokenLines(ui.openText));
+    readoutRows(active).forEach(function (r) { out.push(r[0] + ': ' + r[1] + '.'); });
+    return out;
+  }
+  // Pieces of about 180 characters at most, cut at sentence ends: some browsers stop in the middle of a long one.
+  function speechPieces(lines) {
+    var out = [], cur = '';
+    lines.forEach(function (line) {
+      if (!/[.!?…:]$/.test(line)) line += '.';
+      // A sentence ends at a full stop followed by a space: the point inside "1.25" is not an end.
+      var parts = line.split(/([.!?…]+\s+)/), sens = [];
+      for (var k = 0; k < parts.length; k += 2) sens.push(parts[k] + (parts[k + 1] || ''));
+      sens.forEach(function (sen) {
+        sen = sen.trim();
+        if (!sen) return;
+        while (sen.length > 180) {
+          var cut = sen.lastIndexOf(' ', 180);
+          if (cut < 60) cut = 180;
+          if (cur) { out.push(cur); cur = ''; }
+          out.push(sen.slice(0, cut));
+          sen = sen.slice(cut).trim();
+        }
+        if (cur && cur.length + sen.length + 1 > 180) { out.push(cur); cur = ''; }
+        cur = cur ? cur + ' ' + sen : sen;
+      });
+    });
+    if (cur) out.push(cur);
+    return out;
+  }
+  function stopReading() {
+    if (!reading.on) return;
+    reading.on = false;
+    reading.run++;
+    try { window.speechSynthesis.cancel(); } catch (e) { /* nothing to stop */ }
+    syncRead();
+  }
+  function readAloud() {
+    if (reading.on) { stopReading(); return; }
+    var voice = speechVoice(), sy = window.speechSynthesis, pieces = speechPieces(readingText()), run = ++reading.run;
+    if (!voice || !pieces.length) return;
+    try { sy.cancel(); } catch (e) { /* nothing queued */ }
+    reading.on = true;
+    pieces.forEach(function (text, i) {
+      var u = new window.SpeechSynthesisUtterance(text);
+      u.lang = LANG_TAGS[i18n.lang] || 'en-US';
+      u.voice = voice;
+      if (i === pieces.length - 1) u.onend = u.onerror = function () { if (reading.run === run) { reading.on = false; syncRead(); } };
+      sy.speak(u);
+    });
+    reading.pieces = pieces;        // for tests
+    syncRead();
+  }
+
+  // ---- use without internet
+  //
+  // The service worker (sw.js, registered by index.html) is sent the list of everything the course needs and
+  // answers as it keeps each file. The list is read from the page itself: its script tags, PW.files, the three
+  // languages, MathJax with the one extension the trail uses, the fonts' style sheet (the worker reads the font
+  // files' names from it).
+  var offBusy = false;
+  function offlineFiles() {
+    var out = ['index.html'];
+    list(Array.prototype.slice.call(document.querySelectorAll('script[src], link[rel="stylesheet"][href]'))).forEach(function (e) {
+      out.push(e.getAttribute('src') || e.getAttribute('href'));
+    });
+    fileList.forEach(function (f) { out.push(f.src); });
+    Object.keys(LANGS).forEach(function (l) { if (l !== 'en') out.push('js/i18n-' + l + '.js'); });
+    out.push(MATHJAX, MATHJAX.replace('tex-svg.js', 'input/tex/extensions/boldsymbol.js'));
+    return out;
+  }
+  function saveOffline() {
+    var note = ui.offNote, sw = navigator.serviceWorker;
+    function tell(text) { if (note) note.textContent = text; }
+    if (offBusy) return;
+    if (!sw || !sw.ready || !sw.addEventListener) { tell('This browser cannot keep the course for use without internet.'); return; }
+    offBusy = true;
+    tell('Saving the course…');
+    var timer = setTimeout(function () { end('The course could not be saved. Check your connection, then try again.'); }, 120000);
+    function end(text) { clearTimeout(timer); sw.removeEventListener('message', hear); offBusy = false; tell(text); }
+    function hear(e) {
+      var m = e.data || {};
+      if (m.type === 'offline-progress') tell(trf('Saving the course: {0} of {1} files.', m.done, m.total));
+      else if (m.type === 'offline-done') {
+        end(m.failed && m.failed.length
+          ? trf('Not saved: {0} of {1} files did not load. Check your connection, then try again.', m.failed.length, m.total)
+          : 'Ready: this browser can now open the course with no connection.');
+      }
+    }
+    sw.addEventListener('message', hear);
+    sw.ready.then(function (reg) {
+      if (!reg.active) throw new Error('no active worker');
+      // A dictionary not in use may be missing (a language still on its way): the course is whole without it.
+      var spare = Object.keys(LANGS).filter(function (l) { return l !== 'en' && l !== i18n.lang; }).map(function (l) { return 'js/i18n-' + l + '.js'; });
+      reg.active.postMessage({ type: 'offline', urls: offlineFiles(), optional: spare });
+    }).catch(function () { end('This browser cannot keep the course for use without internet.'); });
+  }
+
+  // A station file has come in after the start: the page fills in what it shows of those islands.
+  function fileArrived(f) {
+    if (!started) return;
+    var n, here = false, near = false, Lk = linksOf[active];
+    var refs = [stepFrom(active, 1), stepFrom(active, -1)];
+    if (Lk) Lk.back.concat(Lk.fwd).forEach(function (t) { refs.push(t.from, t.to); });
+    if (defs[active]) refs.push(Math.round(Number(defs[active].notYetAt)), Math.round(Number(defs[active].ghost && defs[active].ghost.of)));
+    for (n = f.from; n <= f.to; n++) {
+      if (!defs[n]) continue;
+      if (n === active) here = true;
+      if (refs.indexOf(n) >= 0) near = true;
+      var old = mapRows[n];
+      if (old && old.parentNode) {
+        var had = document.activeElement === old, row = mapRow(n);
+        old.parentNode.replaceChild(row, old);
+        if (n === active) row.setAttribute('aria-current', 'step');
+        if (had) { try { row.focus({ preventScroll: true }); } catch (e) { row.focus(); } }
+      }
+      if (stamps[n]) enterRecall(n, true);
+    }
+    syncSeen();
+    if (allSettled()) syncDaily();
+    // The name signs are one large picture: drawn again once, when the files stop coming for a moment.
+    clearTimeout(loads.signs);
+    loads.signs = setTimeout(function () { if (titles) titles.draw(); }, loads.rush ? 0 : 400);
+    if (mapOpen && mapView === 'log') buildLog(0);
+    if (here) enterLoaded();
+    else if (near) { loads.stale = true; freshenCard(); }
+    if (renderer && !buildTimer) buildTimer = setTimeout(buildNext, 120);
+  }
+
+  // The island being visited has just come in: it is entered as goTo would have entered it.
+  function enterLoaded() {
+    var n = active, o = loads.link;
+    loads.link = null;
+    loads.stale = false;
+    openFor = ghostFor = '';
+    if (lens === 'explore') enterExplore(n);
+    if (renderer) {
+      buildStation(n);
+      if (islands[n]) islands[n].seen = ++visitClock;
+      if (voyage.on && !overview) hideStands(n);
+      applyVisibility();
+    }
+    renderCard();
+    restart();
+    arrive();
+    if (o && o.n === n) applyLink(o);
+    var dn = defs[n], line = lens === 'explore' ? hookOf(dn) : (dn && dn.tagline ? dn.tagline : '');
+    say(line ? trf('Island {0} of {1}: {2}. {3}', n, N, titleFor(n, lens), line) : trf('Island {0} of {1}: {2}.', n, N, titleFor(n, lens)));
+  }
+
+  // A name the card shows (the next island, a thread, "still open") has come in. The card is drawn again, but not
+  // under the visitor's hands: it waits while the focus is inside it.
+  function freshenCard() {
+    if (!loads.stale || (ui.card && ui.card.contains(document.activeElement))) return;
+    loads.stale = false;
+    openFor = ghostFor = '';
+    renderCard();
+  }
 
   // First station of the previous (dir < 0) or next part; PageUp first returns to the start of the current part.
   // Back or Next: along the short tour while the visitor is on it. Past its last stop, Next opens all the islands.
@@ -5229,6 +6923,11 @@
     ui.next = $('btn-next');
     ui.skip = $('skip');
     ui.live = $('live');
+    ui.tasks = $('card-tasks');
+    ui.why = $('card-why');
+    ui.desc = $('scene-desc');
+    if (ui.controls) ui.controls.addEventListener('pointerdown', function () { settle.held = true; });
+    ['pointerup', 'pointercancel'].forEach(function (ev) { window.addEventListener(ev, function () { settle.held = false; }); });
     ui.quest = $('card-quest');
     ui.questLabel = $('quest-label');
     ui.questText = $('quest-text');
@@ -5240,7 +6939,15 @@
     ui.ghostGo = $('card-ghost-go');
     ui.tools = $('card-tools');
     ui.btnView = $('btn-view');
-    if (ui.btnView) ui.btnView.addEventListener('click', function () { setGoal(); });
+    if (ui.btnView) ui.btnView.addEventListener('click', function () {
+      var back = document.activeElement === ui.btnView;
+      setGoal();
+      if (back && $('cam-left')) $('cam-left').focus();     // the button hides itself: the focus stays in the cluster
+    });
+    Object.keys(CAM_MOVES).forEach(function (k) {
+      var b = $('cam-' + k), m = CAM_MOVES[k];
+      if (b) b.addEventListener('click', function () { nudgeView(m[0], m[1], m[2]); });
+    });
     ui.met = $('card-met');
     ui.metBody = $('card-met-body');
     ui.open = $('card-open');
@@ -5257,8 +6964,6 @@
     ui.copyRow = $('card-copy');
     ui.copyNote = $('copy-note');
     ui.copyBox = $('copy-box');
-    ui.pasteBox = $('paste-box');
-    ui.paste = $('paste-field');
     ui.stepBtn = $('btn-step');
     ui.barBtns = $('bar-btns');
     ui.lens = $('lens');
@@ -5296,6 +7001,48 @@
       });
     });
 
+    // Checked tasks on or off: off gives Study back its written predictions. No reload: the card is drawn again.
+    ui.tasksSw = Array.prototype.slice.call(document.querySelectorAll('[data-tasks]'));
+    var showTasksSw = function () {
+      ui.tasksSw.forEach(function (b) { b.setAttribute('aria-pressed', (b.getAttribute('data-tasks') === 'on') === tasksOn() ? 'true' : 'false'); });
+    };
+    ui.tasksSw.forEach(function (b) {
+      b.addEventListener('click', function () {
+        storeSet(TASKS_STORE, b.getAttribute('data-tasks') === 'on' ? '1' : '0');
+        showTasksSw();
+        syncDaily();
+        tryFor = '';
+        renderCard();
+      });
+    });
+    showTasksSw();
+    ui.taskChip = $('task-chip');
+    if (ui.taskChip) ui.taskChip.addEventListener('click', function () {
+      if (taskFold) { taskFold = false; renderTasks(true); }
+      if (ui.tasks && !ui.tasks.hidden) { try { ui.tasks.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' }); } catch (e) { ui.tasks.scrollIntoView(); } }
+      var f = $('task-guess') || (ui.tasks && ui.tasks.querySelector('button'));
+      if (f) { try { f.focus({ preventScroll: true }); } catch (e2) { f.focus(); } }
+    });
+    ui.dailyW = $('welcome-daily');
+    ui.dailyO = $('ov-daily');
+    ui.read = $('btn-read');
+    if (ui.read) ui.read.addEventListener('click', readAloud);
+    try { if (window.speechSynthesis && window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener('voiceschanged', syncRead); } catch (e) { /* no speech */ }
+    // Sound: off unless the visitor switched it on. A later visit makes the audio context on its first click or key.
+    ui.soundSw = Array.prototype.slice.call(document.querySelectorAll('[data-sound]'));
+    ui.soundSw.forEach(function (b) { b.addEventListener('click', function () { setSound(b.getAttribute('data-sound') === 'on', true); }); });
+    if (storeGet(SOUND_STORE) === '1') {
+      setSound(true, false);
+      var wake = function () {
+        window.removeEventListener('pointerdown', wake, true);
+        window.removeEventListener('keydown', wake, true);
+        if (snd.on && !soundOpen()) setSound(false, false);
+        else if (snd.ctx && snd.ctx.state === 'suspended' && snd.ctx.resume) { try { snd.ctx.resume(); } catch (e) { /* stays suspended */ } }
+      };
+      window.addEventListener('pointerdown', wake, true);
+      window.addEventListener('keydown', wake, true);
+    }
+
     loadTicks();
     loadRecall();
     buildTrail();
@@ -5326,6 +7073,12 @@
       b.addEventListener('click', function () { setLens(b.getAttribute('data-choice')); closeWelcome(); });
     });
     if (ui.welcomeGo) ui.welcomeGo.addEventListener('click', function () { closeWelcome(); });
+    // "Use without internet": only where the site's files sit beside the page on a web address. The one-file page
+    // has no such files, and a copy opened from a disk needs no connection anyway.
+    var offRow = $('welcome-offline'), offBtn = $('btn-offline');
+    ui.offNote = $('offline-note');
+    if (offRow) offRow.hidden = !(/^https?:$/.test(window.location.protocol) && document.querySelector('script[src="js/core.js"]'));
+    if (offBtn) offBtn.addEventListener('click', saveOffline);
     if (ui.welcomeClose) ui.welcomeClose.addEventListener('click', function () { closeWelcome(); });
     if (ui.welcome) ui.welcome.addEventListener('click', function (e) { if (e.target === ui.welcome) closeWelcome(); });
     if (ui.about) ui.about.addEventListener('click', function () { openWelcome(false); });
@@ -5366,23 +7119,32 @@
     }
     if (ui.seedBtn) ui.seedBtn.addEventListener('click', function () { setSeed(1 + Math.floor(Math.random() * 999999), true); });
     if (ui.fixed) ui.fixed.addEventListener('change', function () { rng.fixed = ui.fixed.checked; fixAcc = 0; });
-    var copyData = $('btn-copy-data'), copySet = $('btn-copy-set'), pasteSet = $('btn-paste-set'), pasteGo = $('btn-paste-apply');
-    if (copyData) copyData.addEventListener('click', function () { if (defs[active]) { var d = dataText(); copyText(d.text, d.note); } });
-    if (copySet) copySet.addEventListener('click', function () { if (defs[active]) copyText(JSON.stringify(settingsOf(active)), 'Copied the settings of island ' + active + '.'); });
-    var paste = function () {
-      var err = applySettings(ui.paste ? ui.paste.value : '');
-      if (err) copyNote(err, true);
-      else if (ui.pasteBox) { ui.paste.value = ''; ui.pasteBox.hidden = true; pasteSet.setAttribute('aria-expanded', 'false'); pasteSet.focus(); }
-    };
-    if (pasteSet) pasteSet.addEventListener('click', function () {
-      var open = ui.pasteBox.hidden;
-      ui.pasteBox.hidden = !open;
-      pasteSet.setAttribute('aria-expanded', open ? 'true' : 'false');
-      copyNote('');
-      if (open && ui.paste) ui.paste.focus();
+    var copyData = $('btn-copy-data'), copyLink = $('btn-link');
+    ui.graphNote = $('graph-note');
+    ui.tableBox = $('graph-table-box');
+    ui.btnData = $('btn-data');
+    ui.btnSweep = $('btn-sweep');
+    ui.sweepBox = $('sweep-box');
+    if (ui.btnSweep) ui.btnSweep.addEventListener('click', function () {
+      if (sweep.open) { closeSweep(); return; }
+      sweep.open = true; sweep.n = active;
+      if (!graphOpen()) setGraphOpen(true);
+      renderSweep();
     });
-    if (pasteGo) pasteGo.addEventListener('click', paste);
-    if (ui.paste) ui.paste.addEventListener('keydown', function (e) { if (e.key === 'Enter') { paste(); e.preventDefault(); } });
+    if (ui.btnData) ui.btnData.addEventListener('click', function () { setTable(!tableOpen); });
+    if (copyData) copyData.addEventListener('click', function () { if (defs[active]) { var d = dataText(); copyText(d.text, d.note, ui.graphNote); } });
+    // The link to this set-up: a phone hands it to its share sheet, any other device copies it.
+    if (copyLink) copyLink.addEventListener('click', function () {
+      if (!defs[active]) return;
+      var url = linkText(), done = 'Link copied. It opens this island with these settings.';
+      if (coarse && typeof navigator.share === 'function') {
+        try {
+          navigator.share({ title: document.title, url: url })['catch'](function (e) { if (!e || e.name !== 'AbortError') copyText(url, done); });
+          return;
+        } catch (e) { /* no share sheet after all: copy */ }
+      }
+      copyText(url, done);
+    });
     if (ui.graph) graph.home = { parent: ui.graph.parentNode, next: ui.graph.nextSibling };
     placeGraph();
 
@@ -5462,6 +7224,13 @@
         return;
       }
       if (inField) return;
+      // The 3D view in focus: the arrows turn the camera, + and - zoom, 0 or Home puts it back.
+      if (t === canvas && (CAM_KEYS[k] || k === '0' || k === 'Home')) {
+        var mv = CAM_MOVES[CAM_KEYS[k]];
+        if (mv) nudgeView(mv[0], mv[1], mv[2]); else setGoal();
+        e.preventDefault();
+        return;
+      }
       if (k === 'ArrowLeft') { step(-1); e.preventDefault(); }
       else if (k === 'ArrowRight') { step(1); e.preventDefault(); }
       else if (k === 'Home') { goTo(onTour() ? tour[0] : 1); e.preventDefault(); }
@@ -5481,10 +7250,7 @@
       else if (k === '.') { if (paused && lens === 'expert' && !overview) stepStation(1); }
     });
 
-    window.addEventListener('hashchange', function () {
-      var n = readHash();
-      if (n && (n !== active || overview)) goTo(n);
-    });
+    window.addEventListener('hashchange', function () { applyLink(parseHash(window.location.hash)); });
   }
 
   // ------------------------------------------------------------------- input
@@ -5528,6 +7294,13 @@
       return Math.hypot(a.x - b.x, a.y - b.y) || 1;
     }
 
+    // A click or a tap does not put the keyboard on the scene (its arrow keys would then turn the camera instead
+    // of changing island): only Tab does. A field being typed in still loses the focus, as before.
+    canvas.addEventListener('mousedown', function (e) {
+      e.preventDefault();
+      var f = document.activeElement;
+      if (f && f !== canvas && f !== document.body && f.blur) f.blur();
+    });
     canvas.addEventListener('pointerdown', function (e) {
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
       ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
@@ -5680,7 +7453,7 @@
     // The demo runs only while it is being visited: in the overview its postcard stands in for it.
     var def = defs[active];
     if (def && built[active] && !testing && !overview) {
-      if (paused) {
+      if (paused || sweep.busy) {
         // Paused: no update, so the demo keeps its state. The readout and the graph still follow the controls.
         readoutClock += real;
       } else {
@@ -5699,12 +7472,13 @@
           safe(def, 'update', [simDt, params[active], tActive]);
         }
         trailClock = -1;
+        if (snd.on) soundFrame(def);
         // Cost of one step in ms, smoothed; a change of station starts the estimate afresh through stepCostFor.
         var oneStep = ((window.performance && performance.now ? performance.now() : 0) - stepT0) / Math.max(1, simSteps);
         if (stepCostFor !== active) { stepCostFor = active; stepCost = oneStep; } else if (simSteps) stepCost += (oneStep - stepCost) * 0.1;
         readoutClock += simDt * simSteps;
         questClock += real;
-        if (questClock >= 0.25) { questClock = 0; checkQuest(); syncGhost(); }
+        if (questClock >= 0.25) { questClock = 0; checkQuest(); checkTasks(); syncGhost(); syncSweep(); if (loads.stale) freshenCard(); }
       }
       if (readoutClock >= 0.125) { readoutClock = 0; renderReadout(); drawTools(); }
       graph.clock += real;
@@ -5773,21 +7547,39 @@
     stat.cpuMs = performance.now() - t0;
   }
 
+  // What the start needs to know before the first frame: the visitor's progress, and the island the visit opens on.
+  // A link to a step wins; a returning visitor resumes at the last island; a first visit starts at island 1,
+  // or in Explore at the first stop of the short tour.
+  var prepared = false, startLink = null;
+  function prepare() {
+    if (prepared) return;
+    prepared = true;
+    loadProgress();
+    loadThreads();
+    loadTools();
+    var first = onTour() ? tour[0] : 1;
+    startLink = parseHash(window.location.hash);
+    active = (startLink && startLink.n) || lastSeen || first;
+    bareStart = !startLink && !lastSeen && first !== 1;
+  }
+  // The station file to load before PW.start: the one holding the island the visit opens on. '' if it is in already.
+  PW.firstFile = function () {
+    prepare();
+    var f = fileOf[active];
+    return f && !defs[active] ? f.src : '';
+  };
+
   PW.start = function () {
     if (started) return;
     started = true;
     reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    loadProgress();
-    loadThreads();
-    loadTools();
+    prepare();
+    fileList.forEach(fileSettled);
     wireHud();
     canvas = $('scene');
-    // A link to a step wins; a returning visitor resumes at the last island; a first visit starts at island 1,
-    // or in Explore at the first stop of the short tour.
-    var first = onTour() ? tour[0] : 1;
-    active = readHash() || lastSeen || first;
-    bareStart = !readHash() && !lastSeen && first !== 1;
+    var link = startLink;
+    window.addEventListener('online', function () { fileList.forEach(function (f) { if (f.state === 'failed') f.state = ''; }); if (!defs[active]) wantIsland(active); pumpFiles(); });
 
     try {
       if (!window.THREE) throw new Error('three.js did not load');
@@ -5795,7 +7587,18 @@
     } catch (e) {
       console.error('[Science Trail] cannot start the 3D view', e);
       renderCard();
-      if (ui.hint) ui.hint.textContent = 'The 3D view could not start. Check the network connection and that WebGL is on, then reload.';
+      // No 3D view: the same island exists as a plain page, in the visitor's language.
+      if (ui.hint) {
+        var page = el('a', '', 'Read this island as a page');
+        var pageLang = (link && link.lang) || i18n.pick();
+        page.href = pageLang + '/' + active + '.html';
+        ui.hint.textContent = '';
+        ui.hint.appendChild(el('span', '', 'The 3D view could not start: this browser or device has no WebGL. '));
+        ui.hint.appendChild(page);
+        ui.hint.classList.remove('gone');
+        ui.hint.classList.add('fail');
+      }
+      setLang((link && link.lang) || i18n.pick(), true);
       return;
     }
 
@@ -5868,7 +7671,7 @@
 
     wirePointer();
     window.addEventListener('resize', resize);
-    document.addEventListener('visibilitychange', function () { last = performance.now(); });
+    document.addEventListener('visibilitychange', function () { last = performance.now(); if (document.hidden) { soundQuiet(); stopReading(); } });
     if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
       document.fonts.ready.then(function () {
         labels.forEach(function (s) { s._redraw(); });
@@ -5876,12 +7679,12 @@
       });
     }
 
-    PW._dbg = { bets: bets, placeBet: placeBet, recall: recall, recallShift: function (ms) { recallShift += ms; askFor = 0; }, setMap: setMap, winStep: winStep, touch: touchControl,
+    PW._dbg = { bets: bets, placeBet: placeBet, whys: whys, tasks: taskState, taskNow: taskNow, checkTasks: checkTasks, recall: recall, recallShift: function (ms) { recallShift += ms; askFor = 0; }, setMap: setMap, winStep: winStep, touch: touchControl,
       renderer: renderer, scene: scene, camera: camera, islands: islands, renderFrame: renderFrame, gfx: gfx, GFX: GFX, setLevel: setLevel,
       shadow: shadow, rig: rig,
       capture: capture, unload: unload, titles: titles, cards: cards, adapt: adapt, adaptRes: adaptRes,
       reloadThreads: refreshThreads,      // after changing PW.themes or PW.threads by hand
-      openWelcome: openWelcome, params: params, said: said, goal: goal, cam: cam, applySettings: applySettings, dataText: dataText, voyage: voyage, defs: defs
+      openWelcome: openWelcome, daily: daily, dailyText: dailyText, syncDaily: syncDaily, sweep: sweep, snd: snd, reading: reading, readingText: readingText, speechPieces: speechPieces, loads: loads, files: fileList, params: params, said: said, goal: goal, cam: cam, applySettings: applySettings, dataText: dataText, logText: logText, tableStrings: tableStrings, offlineFiles: offlineFiles, parseHash: parseHash, linkText: linkText, applyLink: applyLink, voyage: voyage, defs: defs
     };
 
     wasNarrow = narrow();
@@ -5889,9 +7692,10 @@
     renderCard();
     restart();
     markSeen(active);
+    // The language: the link's, else the visitor's choice, else the browser's. Its dictionary is in the page already, or on its way.
+    setLang((link && link.lang) || i18n.pick(), true);
+    if (link && link.setup) applyLink(link);    // a set-up link brings its lens and values
     if (!lensStored) openWelcome(false);    // a first visit: say what this is and offer the three lenses
-    // The language: the visitor's choice, else the browser's. Its dictionary is in the page already, or on its way.
-    setLang(i18n.pick(), true);
     // The voyage is how one travels, unless the visitor has switched it off.
     voyage.want = storeGet(VOYAGE_STORE) !== '0';
     if (voyage.want) setVoyage(true, true);
@@ -5899,6 +7703,9 @@
     last = performance.now();
     looping = true;
     requestAnimationFrame(frame);
+    // The other station files: the visited island's own, if the page did not bring it, then the rest in the background.
+    wantIsland(active);
+    setTimeout(function () { idle(pumpFiles); }, 400);
   };
 
   // --------------------------------------------------------------- self-test
@@ -6039,6 +7846,18 @@
         }
       }
 
+      // The island's sound: called with a recorder in place of PW.sound. It must not throw, and every number it
+      // passes must be finite.
+      if (def.sound !== undefined) {
+        if (typeof def.sound !== 'function') note('sound must be a function');
+        else {
+          var heard = { tone: function (id, f, g2) { if (!fin(f) || !fin(g2)) note(tag + 'sound passed tone("' + id + '", ' + f + ', ' + g2 + ')'); },
+            tick: function (f, g2) { if (!fin(f) || !fin(g2)) note(tag + 'sound passed tick(' + f + ', ' + g2 + ')'); } };
+          try { def.sound(p, heard); } catch (e) { note(tag + 'sound threw: ' + errText(e)); }
+        }
+        if (def.soundNote !== undefined && (typeof def.soundNote !== 'string' || !def.soundNote)) note('soundNote must be a sentence');
+      }
+
       if (def.tools && typeof def.tools === 'object') Object.keys(def.tools).forEach(function (id) {
         if (typeof def.tools[id] !== 'function') return;
         var d;
@@ -6107,6 +7926,159 @@
 
     // The quest: well formed, and not won on arrival. From reset at the Explore opening values the first step
     // must stay unwon for two seconds of simulated time, checked four times a second as the engine does.
+    // Checked tasks and the "why": well formed, and each task can be done. From reset at the task's own settings
+    // (every button pressed once) the island runs up to 20 s of simulated time: a number to predict or to score must
+    // turn up, and must not be there before the run; a doing-step that names a winning set-up must be won.
+    if (def.tasks !== undefined && !Array.isArray(def.tasks)) note('tasks must be a list');
+    if (list(def.tasks).length > 2) note('an island has two tasks at most (this one has ' + def.tasks.length + ')');
+    function warn(msg) { (res.warnings = res.warnings || []).push(msg); }
+    list(def.tasks).forEach(function (t, ti) {
+      var tag = '[task ' + (ti + 1) + '] ', kind = taskKind(t);
+      if (!kind) { note(tag + 'needs text and one of guess.value, done, score.value'); return; }
+      if (t.hint !== undefined && typeof t.hint !== 'string') note(tag + 'hint must be a string');
+      if (kind === 'guess') {
+        if (typeof t.guess.how !== 'string' || !t.guess.how) note(tag + 'guess.how is missing: one worked line, shown after a win and when the set-ups run out');
+        if (t.guess.ready !== undefined && typeof t.guess.ready !== 'function') note(tag + 'guess.ready must be a function');
+        if (t.guess.wrong !== undefined && (!Array.isArray(t.guess.wrong) || t.guess.wrong.some(function (wm) { return !wm || typeof wm.value !== 'function' || typeof wm.say !== 'string' || !wm.say; }))) {
+          note(tag + 'guess.wrong must be a list of { value: function, say: sentence }');
+        }
+        if (t.guess.tolAbs !== undefined && !(typeof t.guess.tolAbs === 'number' && t.guess.tolAbs > 0)) note(tag + 'guess.tolAbs must be a number above 0');
+        if (t.guess.from !== undefined) {
+          if (!t.guess.from || typeof t.guess.from !== 'object') note(tag + 'guess.from must be an object of control values');
+          else Object.keys(t.guess.from).forEach(function (k) {
+            var fc = list(def.controls).filter(function (x) { return x && x.key === k && x.type !== 'button'; })[0];
+            if (!fc || (fc.type !== 'toggle' && (fc.type === 'select' ? startValue(fc, t.guess.from[k]) : typedValue(fc, Number(t.guess.from[k]))) === undefined)) note(tag + 'guess.from.' + k + ' is not a control of this island, or not a value it takes');
+          });
+        }
+      }
+      // A doing-step that says nothing on a near miss leaves the learner guessing: a warning.
+      if (kind === 'done' && typeof t.none !== 'function' && !t.hint) warn(tag + 'a done task with neither none nor hint says nothing on a near miss');
+      if (kind === 'done' && (typeof t.say !== 'string' || !t.say)) note(tag + 'say is missing: one sentence of what was just shown');
+      if (kind === 'done' && t.none !== undefined && typeof t.none !== 'function') note(tag + 'none must be a function');
+      if (t.hint !== undefined && typeof t.hint !== 'string') note(tag + 'hint must be a sentence');
+      var tp = defaults(def), at = t.at;
+      if (at !== undefined && (!at || typeof at !== 'object')) note(tag + 'at must be an object of control values');
+      else if (at) Object.keys(at).forEach(function (k) {
+        var c = list(def.controls).filter(function (x) { return x && x.key === k && x.type !== 'button'; })[0];
+        var v = c ? (c.type === 'toggle' ? !!at[k] : (c.type === 'select' ? startValue(c, at[k]) : typedValue(c, Number(at[k])))) : undefined;
+        if (v === undefined) note(tag + 'at.' + k + ' is not a control of this island, or not a value it takes');
+        else tp[k] = v;
+      });
+      if (kind === 'guess' && !(Number(t.guess.tol) > 0 && Number(t.guess.tol) <= 0.5)) note(tag + 'guess.tol must be above 0 and at most 0.5');
+      var none = kind === 'guess' ? t.guess.none : undefined, noneSaid = false;
+      if (none !== undefined && typeof none !== 'function') { note(tag + 'guess.none must be a function'); none = undefined; }
+      if (kind === 'score') {
+        var sb = t.score.best, sg = t.score.goal;
+        if (t.score.better !== 'low' && t.score.better !== 'high') note(tag + 'score.better must be "low" or "high"');
+        if (typeof sb !== 'number' || !isFinite(sb)) note(tag + 'score.best is missing: the best number the author found');
+        if (typeof sg !== 'number' || !isFinite(sg)) note(tag + 'score.goal is missing: the number to pass, as the text states it');
+        else if (typeof sb === 'number' && isFinite(sb) && (t.score.better === 'low' ? sg < sb : sg > sb)) note(tag + 'score.goal (' + sg + ') lies beyond score.best (' + sb + '): nobody could pass it');
+        if (t.score.sample !== undefined) note(tag + 'score.sample is no longer used: give best and goal');
+        if (t.score.none !== undefined && typeof t.score.none !== 'function') note(tag + 'score.none must be a function');
+        if (t.say !== undefined && (typeof t.say !== 'string' || !t.say)) note(tag + 'say must be a sentence');
+      }
+      if (kind === 'done' && !at) return;       // no winning set-up named: nothing to run
+      if (kind === 'guess' && t.guess.then !== undefined) {
+        // Each set-up of the list must be one the island takes and give a finite number: at once (a formula), or
+        // from the run that follows the lock-in.
+        var th = t.guess.then;
+        if (!Array.isArray(th) || !th.length) { note(tag + 'guess.then must be a list of set-ups'); return; }
+        th.forEach(function (o, oi) {
+          var tg = tag + 'guess.then[' + oi + '] ', q = defaults(def), bad = false;
+          if (!o || typeof o !== 'object' || !Object.keys(o).filter(function (k) { return k !== 'label'; }).length) { note(tg + 'must be an object of control values'); return; }
+          if (o.label !== undefined && (typeof o.label !== 'string' || !o.label)) note(tg + 'label must be a few words');
+          Object.keys(o).forEach(function (k) {
+            if (k === 'label') return;
+            var c = list(def.controls).filter(function (x) { return x && x.key === k && x.type !== 'button'; })[0];
+            var v = c ? (c.type === 'toggle' ? !!o[k] : (c.type === 'select' ? startValue(c, o[k]) : typedValue(c, Number(o[k])))) : undefined;
+            if (v === undefined) { bad = true; note(tg + k + ' is not a control of this island, or not a value it takes'); }
+            else q[k] = v;
+          });
+          if (bad) return;
+          try {
+            if (typeof def.reset === 'function') def.reset(q);
+            var rd = typeof t.guess.ready === 'function' ? t.guess.ready(q) : '';
+            if (typeof rd === 'string' && rd) note(tg + 'guess.ready refuses this set-up ("' + rd + '")');
+            var r = t.guess.value(q), rt = 0, gaveUp = false;
+            // No number yet: the run measures it. It must turn up within 20 s, before guess.none gives up.
+            for (var rk = 0; rk < 1200 && (r === null || r === undefined); rk++) {
+              rt += 1 / 60;
+              if (typeof def.update === 'function') def.update(1 / 60, q, rt);
+              if (rk % 15 === 14) {
+                r = t.guess.value(q);
+                if ((r === null || r === undefined) && !gaveUp && typeof t.guess.none === 'function' && t.guess.none(q)) { gaveUp = true; note(tg + 'guess.none gives up after ' + rt.toFixed(1) + ' s: this set-up must be able to give the number'); }
+              }
+            }
+            if (typeof r !== 'number' || !isFinite(r)) note(tg + 'guess.value gave ' + String(r) + (rt ? ' within 20 s of the run' : '') + ', not a finite number');
+          } catch (e) { note(tg + 'threw: ' + errText(e)); }
+        });
+        return;
+      }
+      var read = kind === 'done' ? function () { return t.done(tp) === true ? 1 : null; }
+        : function () { var o = kind === 'guess' ? t.guess : t.score, v = o.value(tp); return v === null || v === undefined ? null : v; };
+      try {
+        if (typeof def.reset === 'function') def.reset(tp);
+        var v0 = read();
+        if (kind === 'guess' && v0 !== null) note(tag + 'guess.value is already ' + String(v0) + ' right after reset: it must be null until the run has measured it');
+        // First the run as the settings start it; if nothing turns up, once more with every button pressed once.
+        var got = null, tt = 0, noneMsg = '', hasBtn = list(def.controls).some(function (c) { return c && c.type === 'button'; });
+        for (var pass = 0; pass < (hasBtn ? 2 : 1) && got === null; pass++) {
+          if (pass) {
+            if (typeof def.reset === 'function') def.reset(tp);
+            list(def.controls).forEach(function (c) { if (c && c.type === 'button') tp[c.key] = (Number(tp[c.key]) || 0) + 1; });
+          }
+          tt = 0; noneSaid = false; noneMsg = '';
+          for (var k = 0; k < 1200 && got === null; k++) {
+            tt += 1 / 60;
+            if (typeof def.update === 'function') def.update(1 / 60, tp, tt);
+            if (k % 15 === 14) got = read();
+            if (none && !noneSaid && k % 15 === 14 && got === null && none.call(t.guess, tp)) { noneSaid = true; noneMsg = tag + 'guess.none gives up after ' + tt.toFixed(1) + ' s at the task\'s own settings: that run must be able to give the number'; }
+          }
+        }
+        if (noneMsg) note(noneMsg);
+        // The engine asks a doing-step to stay done for 1.5 s with the controls at rest.
+        if (kind === 'done' && got !== null) {
+          var held = true;
+          for (var hk = 0; hk < 90 && held; hk++) {
+            tt += 1 / 60;
+            if (typeof def.update === 'function') def.update(1 / 60, tp, tt);
+            if (hk % 15 === 14 && read() === null) held = false;
+          }
+          if (!held) warn(tag + 'done() does not stay true for 1.5 s at its own settings: the engine wins a task only after that long');
+        }
+        if (got === null) note(tag + (kind === 'done' ? 'done() is not true' : kind + '.value gave no number') + ' within 20 s of the run' + (at ? ' at its own settings' : ' at the default settings'));
+        else if (typeof got !== 'number' || !isFinite(got)) note(tag + kind + '.value returned ' + String(got) + ', not a finite number or null');
+      } catch (e) { note(tag + 'threw: ' + errText(e)); }
+    });
+    if (def.why !== undefined) {
+      var wy = def.why || {};
+      if (typeof wy.q !== 'string' || !wy.q) note('why needs a question q');
+      if (!Array.isArray(wy.options) || wy.options.length < 3 || wy.options.length > 4) note('why needs three or four options');
+      else {
+        if (!(Math.round(Number(wy.answer)) >= 0 && Math.round(Number(wy.answer)) < wy.options.length)) note('why.answer is not one of the options');
+        if (!Array.isArray(wy.because) || wy.because.length !== wy.options.length || wy.because.some(function (x) { return typeof x !== 'string' || !x; })) note('why.because needs one line per option');
+        // A right answer much longer than the others can be picked by its length alone: a warning, not a failure.
+        var wa = Math.round(Number(wy.answer)), wl = wy.options.map(function (x) { return String(x).length; });
+        var others = wl.filter(function (x, i) { return i !== wa; }), mean = others.reduce(function (a, b) { return a + b; }, 0) / Math.max(1, others.length);
+        if (wl[wa] > 1.6 * mean) (res.warnings = res.warnings || []).push('why: the right option is ' + wl[wa] + ' characters, the others ' + Math.round(mean) + ' on average');
+        if (wy.explore !== undefined && typeof wy.explore !== 'boolean') note('why.explore must be true or false');
+      }
+    }
+    // The set-up link: no control may take a key the link keeps for itself, and a link made from any set-up
+    // must read back as that set-up.
+    list(def.controls).forEach(function (c) {
+      if (c && LINK_KEYS.indexOf(String(c.key)) >= 0) note('control key "' + c.key + '" is reserved for the link');
+    });
+    paramSets(def).forEach(function (set) {
+      var o = parseHash(linkHash(n, set.p, 'expert'));
+      var back = o && o.n === n && o.lens === 'expert' ? linkValues(n, o.values, true) : null;
+      list(def.controls).forEach(function (c) {
+        if (!c || c.key === undefined || c.type === 'button') return;
+        var a = set.p[c.key], b = back ? back[c.key] : undefined;
+        var same = typeof a === 'number' ? typeof b === 'number' && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a)) : a === b;
+        if (!same) note('[' + set.name + '] the link does not bring back ' + c.key + ' = ' + String(a) + ' (got ' + String(b) + ')');
+      });
+    });
     if (def.bet !== undefined) {
       var bt = def.bet || {};
       if (!Array.isArray(bt.options) || bt.options.length < 2 || bt.options.length > 3) note('bet needs two or three options');
@@ -6215,6 +8187,40 @@
       }
     }
 
+    // The sweep: the first slider against the first readout row that starts with a number, nine short runs.
+    // Nothing may throw, and the island must draw as many objects after it as before.
+    var swRows = def.sweep && typeof def.sweep === 'object' ? def.sweep.rows : null;
+    if (typeof swRows === 'function') { try { swRows = swRows.call(def.sweep, defaults(def)); } catch (e) { note('sweep.rows threw: ' + errText(e)); swRows = null; } }
+    // A list must name a row; a function may return none for a mode with nothing to sweep (the button then hides).
+    if (def.sweep !== undefined && def.sweep !== false && !(Array.isArray(swRows) && (swRows.length || typeof def.sweep.rows === 'function') &&
+        swRows.every(function (x) { return x === Math.round(x) && x >= 0 && x <= 4; }))) note('sweep can only be false (no sweep on this island) or { rows: [row numbers from 0], or a function of the values that returns them } (the readout rows that are results)');
+    if (def.sweep !== false && hasPanel(def) && typeof def.readout === 'function' && typeof def.reset === 'function') {
+      var sp = defaults(def), sc = sweepSliders(def, sp, 3)[0], srow = -1, got = [], st0 = clockNow();
+      if (sc) {
+        // The two counts are taken after the same reset with the same random draws: an island that scatters its
+        // objects by chance then shows the same scene both times.
+        var realRandom = Math.random, keepState = rng.state;
+        var sameReset = function () { rng.state = 20261206; Math.random = seededRandom; try { def.reset(sp); } finally { Math.random = realRandom; rng.state = keepState; } };
+        try {
+          sameReset();
+          var before = capture(n);
+          for (var si = 0; si < SWEEP_N; si++) {
+            var sq = defaults(def);
+            sq[sc.key] = sweepValue(sc, si);
+            def.reset(sq);
+            if (typeof def.update === 'function') for (var sk = 1; sk <= 60; sk++) def.update(1 / 60, sq, sk / 60);
+            var srows = list(def.readout(sq));
+            var sonly = sweepOnly(def, sq);
+            if (srow < 0) srows.forEach(function (r, ri) { if (srow < 0 && Array.isArray(r) && leadNum(r[1]) !== null && (!sonly || sonly.indexOf(ri) >= 0)) srow = ri; });
+            got.push(srow >= 0 && Array.isArray(srows[srow]) ? leadNum(srows[srow][1]) : null);
+          }
+          sameReset();
+          var after = capture(n);
+          if (before !== after) note('[sweep of ' + sc.key + '] the island drew ' + before + ' objects before the sweep and ' + after + ' after it');
+          res.sweep = { key: sc.key, row: srow, values: got, ms: Math.round(clockNow() - st0) };
+        } catch (e) { note('[sweep of ' + sc.key + '] threw: ' + errText(e)); }
+      }
+    }
     // Leave the station as the visitor had it.
     if (typeof def.reset === 'function') {
       try { def.reset(params[n]); } catch (e) { note('[live settings | ' + describe(params[n]) + '] reset threw: ' + errText(e)); }
@@ -6283,6 +8289,17 @@
     var results = [];
 
     function finish() {
+      // PW.files against what each file registered: an island in the wrong file, or one its file did not bring.
+      if (opts.only === undefined) for (var fn = 1; fn <= N; fn++) {
+        var ff = fileOf[fn], why = '';
+        if (defs[fn] && regBy[fn] && (!ff || ff.src !== regBy[fn])) why = 'registered by ' + regBy[fn] + ', but PW.files ' + (ff ? 'names ' + ff.src : 'does not list this island');
+        else if (!defs[fn] && ff) why = 'PW.files names ' + ff.src + ' for this island, but ' + (ff.state === 'failed' && !regBy[ff.from] && !regBy[ff.to] ? 'the file did not load' : 'the file did not register it');
+        if (!why) continue;
+        var fr = results.filter(function (r) { return r.n === fn; })[0];
+        if (!fr) { fr = { n: fn, title: defs[fn] ? String(defs[fn].title || '') : '', ok: true, errors: [], sets: 0 }; results.push(fr); }
+        fr.ok = false;
+        fr.errors.push(why);
+      }
       testing = false;
       tActive = 0;
       readoutClock = 1;
@@ -6298,6 +8315,7 @@
         failed.forEach(function (r) {
           console.warn('[Science Trail] station ' + r.n + ' ' + r.title + ':\n  ' + r.errors.join('\n  '));
         });
+        results.forEach(function (r) { if (r.warnings) console.warn('[Science Trail] station ' + r.n + ' ' + r.title + ', to look at:\n  ' + r.warnings.join('\n  ')); });
       }
       return results;
     }
@@ -6325,5 +8343,10 @@
       }
       next();
     });
+  };
+  // The self-test sees every island: it waits for the station files still on their way.
+  var runSelfTest = PW.selfTest;
+  PW.selfTest = function (opts) {
+    return new Promise(function (resolve) { PW.whenAll(function () { resolve(runSelfTest(opts)); }); });
   };
 })();

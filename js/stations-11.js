@@ -14,7 +14,7 @@
     return (parseFloat(s) === 0 ? s.replace('-', '') : s).replace('-', '−');
   }
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function setText(label, s) { if (label._txt !== s) { label._txt = s; label.setText(s); } }
   // Rows for data(): n arrays of width w taken from a pool that only grows, so "Copy data" allocates almost nothing.
@@ -798,6 +798,32 @@
         miss: 'Many expect size or weight to decide. Small ethene is the stiff one: twisting it means breaking one of its two bonds.' },
       notYet: 'Link thousands of carbons into one long chain and it behaves like a spring. Nothing here says why.',
       notYetAt: 38,
+      tasks: [
+        // Boundary: how far the energy that takes butane right round (its syn top, 19.0 kJ/mol) can turn ethene.
+        // 135·(1 − cos 2φ): 18.1 kJ/mol at 15°, 20.5 at 16° (run output), so 15° on the slider's 1° grid, and by
+        // symmetry 165°, 195° and 345° (ethene is flat at 0° and at 180°). No prediction on this island: nothing
+        // runs, and the energies are fixed cosine formulas with no round-factor scaling to reason from.
+        { text: 'Set Molecule to Ethene. With Twist about the C–C bond, find the largest twist away from flat that costs no more than butane\'s worst, 19.0 kJ/mol.',
+          done: function () {
+            var top = torsionE('butane', 180);
+            return s.m.torsion === 'ethene' && !s.mirror && s.strain && s.E <= top &&
+              Math.max(torsionE('ethene', s.phi - 1), torsionE('ethene', s.phi + 1)) > top;
+          },
+          hint: 'The Torsion energy row gives the cost of the twist on show. Ethene is flat at 0° and again at 180°.',
+          // The one way to be stuck without seeing why: with the mirror on, the slider turns the copy.
+          none: function () { return s.m.torsion === 'ethene' && s.mirror ? 'With Mirror image beside it on, the slider turns the copy, not the molecule. Switch it off.' : null; },
+          at: { mol: 'ethene', twist: 15, mirror: false },
+          say: 'About 15°. The energy that swings butane right round only rocks ethene a little either side of flat.' }
+      ],
+      // Anchors: ethane 12.0 kJ/mol at 0° (its top), ethene 270.0 at 90°, both on the Torsion energy row.
+      why: { q: 'Turning ethane costs 12 kJ/mol at most. A quarter turn of ethene costs 270 and breaks one of its two bonds. Why does turning break a bond in ethene only?',
+        options: ['Ethane\'s bond is weaker, so it gives way more easily', 'Ethene\'s second bond lies beside the axis, not along it', 'Two bonds grip like two nails; one alone lets things swivel'],
+        answer: 1,
+        because: [
+          'No. Nothing gives way in ethane: its bond lies along the axis and stays whole at every angle. The 12 kJ/mol is C–H bonds passing each other.',
+          'Yes. A bond along the axis looks the same from every side. The π bond is two p orbitals side by side: turn one end and they part.',
+          'A fair picture, but it hides the reason: the second nail must sit off the axis. That is the π bond, made of p orbitals side by side.'
+        ] },
       level: 'Second-year university',
       law: 'spⁿ hybrids: cos θ = −1/n',
       text: 'Carbon makes four bonds. Round a single bond the ends turn freely, and the molecule settles into its lowest shapes. A double bond is locked: turning it would break the π bond. A ring can share its π electrons. Four different groups on one carbon give two mirror-image molecules that never fit over each other.',
@@ -1425,6 +1451,53 @@
         miss: 'Many think the bonds stretch like tiny springs. They barely change; the chain pulls back because its wriggling keeps tangling it up again.', after: 1 },
       notYet: 'Every bead in this chain is alike, so it stays a loose tangle; a protein chain folds into one tidy shape instead. Why?',
       notYetAt: 40,
+      tasks: [
+        // 1. Anchor and scale on the random-walk law R = √N·b. The anchor is the default (150 segments, no pull,
+        // 300 K: 12.2 nm on the readout, measured 12.2 after 20 s). Four times the segments: 24.5 nm (measured 24.4
+        // after 4 s, 24.7 after 20 s). 500 K with no pull: still 12.2 (measured 12.1). The number judged is the
+        // readout's own √N·b, since the measured average needs seconds to settle.
+        { text: 'With 150 segments, no pull and 300 K, the RMS end-to-end distance settles at 12.2 nm. Change one thing, as below: where does it settle now?',
+          hint: 'A chain with no pull is a random walk. Ask how far N random steps get you, and whether temperature has anything to act on.',
+          guess: { unit: 'nm', tol: 0.1,
+            from: { N: 150, f: 0, T: 300, avoid: false },      // the anchor of the text: the set-up line lists only what differs
+            value: function () { return s.saw || s.f > 0 ? null : Math.round(10 * Math.sqrt(s.N) * B_NM) / 10; },      // to 0.1 nm, as the readout prints it
+            then: [{ N: 600, f: 0, T: 300, avoid: false }, { N: 150, f: 0, T: 500, avoid: false }],
+            how: 'N random steps end √N steps away: four times the segments, twice the distance, 24.5 nm. With no pull, temperature changes nothing: still 12.2 nm.',
+            wrong: [
+              // The distance in step with N, from the anchor's own √150.
+              { value: function () { return s.N !== 150 ? Math.sqrt(150) * B_NM * s.N / 150 : null; },
+                say: 'That is four times the segments, four times the distance. A random walk gains only as the square root: twice.' },
+              // The coil shrunk by T0/T, as the pulled chain's a = f·b/k_BT is.
+              { value: function () { return s.T !== T0 ? Math.sqrt(s.N) * B_NM * T0 / s.T : null; },
+                say: 'That shortens the coil as heat shortens a pulled chain. With no pull, heat has nothing to work against: the coil keeps its size.' },
+              // The coil swollen as √T.
+              { value: function () { return s.T !== T0 ? Math.sqrt(s.N * s.T / T0) * B_NM : null; },
+                say: 'That swells the coil with heat. The segments are rigid and every direction stays equally likely: the size does not change.' }
+            ] } },
+        // 2. Challenge: past half the full length (the Langevin law N·b·(coth a − 1/a) above N·b/2, so a above 1.797)
+        // with the least force. a = pull × 300/T, so a cold chain needs less. Swept with the island's own reset and
+        // readout over every stop of both sliders (81 pulls × 31 temperatures): the weakest that passes is pull 1.2
+        // at 200 K, 4.97 pN (law 75.1 nm of 150); at 300 K it takes 1.8, 7.46 pN; at 500 K, 3.0, 12.43 pN. Under 5 pN: that one set-up.
+        // The number comes once 1000 chains are averaged (about a second), so that each run starts with none.
+        { text: 'Stretch the chain past half its full length with the weakest Force you can: under 5 pN. The Langevin law in the first row decides.',
+          hint: 'Two sliders set how straight the chain is. Ask which way Temperature moves a pulled chain.',
+          at: { f: 1.2, T: 200 },
+          score: { unit: 'pN', better: 'low', best: 4.97, goal: 5,
+            value: function () { return s.cnt > 1000 && langevin(s.a) > 0.5 ? Math.round(100 * s.f * F_UNIT) / 100 : null; },      // to 0.01 pN, as the Force row prints it
+            none: function () { return s.cnt > 1000 && !(langevin(s.a) > 0.5) ? 'The Langevin law puts this chain at or under half its full length: it does not count.' : null; } } }
+      ],
+      // Anchors: pull 2 at 300 K gives 80.6 nm and f·b/k_BT = 2.00; at 500 K, 54.9 nm and 1.20 (readout, Langevin law).
+      why: { q: 'At pull 2, heating the chain from 300 K to 500 K shortens it from 80.6 nm to 54.9 nm. Why does heat shorten a pulled chain?',
+        options: ['Heat makes each segment of the chain a little shorter', 'Hot segments wriggle faster, so the chain tangles up sooner', 'Stronger thermal shaking: the same pull lines the segments up less'],
+        answer: 2,
+        because: [
+          'No. Every segment stays 1 nm long at any temperature. Only the directions change: hot segments point more randomly.',
+          'Speed is not it: this model has no clock at all. What counts is how random the directions are, not how fast they change.',
+          'Yes. The pull is weighed against k_BT. At 500 K the same 8.28 pN counts as 1.20 instead of 2.00, so the segments line up less.'
+        ] },
+      // Sweep: the two coil sizes and the spring constant. "Mean extension" is left out: at zero pull, where the
+      // island opens, it is noise about zero (still moving in 7 of 9 runs against N); "Force" is the setting itself.
+      sweep: { rows: [2, 3, 4] },
       explore: { title: 'The rubber band chain',
         text: 'A long chain molecule is a random walk. Pull its end and it straightens, but a straighter chain has fewer shapes to choose from, so it pulls back. The tension comes from disorder, not from stretched bonds. Heat the chain and it pulls harder.' },
       level: 'Upper-division',
@@ -1605,7 +1678,7 @@
           'Leave the pull at zero with N = 150 and wait a few seconds. Expected: the RMS end-to-end distance settles at 12.2 nm, which is √150, although the chain is 150 nm long. The radius of gyration settles at 5.0 nm, and the histogram fills the curve with its peak near 0.82.',
           'Set the pull to 0.5, then 2, then 6. Expected: the mean extension is 16 %, 54 % and 83 % of the full length (24.6, 80.6 and 125.0 nm). The first point lies on the dashed Hooke line; the others bend below it as the chain runs out of slack.',
           'Hold the pull at 2 (8.28 pN) and move the temperature from 200 K to 500 K. Expected: the extension falls from 100.7 nm to 54.9 nm, and the spring constant rises from 0.055 to 0.138 pN/nm. The hot chain pulls back harder.',
-          'Set the pull to zero and switch on "cannot cross itself", first with N = 150, then with N = 600. Expected: the coil swells past the faint ball. For N = 150 the RMS distance doubles, from 12.2 nm to about 24.6 nm. At N = 600 the ratio is larger still, 56 nm against 24.5 nm, because 0.588 beats 0.5.'
+          'Set the pull to zero and switch on "cannot cross itself", first with N = 150, then with N = 600. Expected: the coil swells past the faint ball. For N = 150 the RMS distance doubles, from 12.2 nm to about 24.6 nm. At N = 600 the ratio is larger still, about 2.3, because 0.588 beats 0.5.'
         ],
         facts: [
           'A stretched rubber band pulls harder when it is heated. Gough saw this in 1805 and Joule measured it in 1859: the Gough–Joule effect.',

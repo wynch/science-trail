@@ -22,7 +22,7 @@
     var s = x.toFixed(d === undefined ? 2 : d);
     return parseFloat(s) === 0 ? s.replace('-', '') : s;
   }
-  function css(hex) { return '#' + ('000000' + hex.toString(16)).slice(-6); }
+  var css = PW.css;
   function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
   function defaults(controls) {
     var o = {};
@@ -237,6 +237,46 @@
         miss: 'Many expect some clever bend to beat nature. Every bend or wiggle adds cost; only the real path gets the bar to zero.'
       },
       notYet: 'On a spring swinging long enough, the real path stops being the cheapest. So what does nature really pick, and why?',
+      tasks: [
+        // Anchor and scale on the extra action m·π²·(a₁² + 4a₂²)/(4T), summed here by the island's own action().
+        // Anchor: no bend, wiggle 0.5 m, 1.234 J·s. Set-ups: three times the wiggle (nine times, 11.10 J·s), half the
+        // gravity (no change, 1.23 J·s), half the wiggle (a quarter, 0.31 J·s).
+        // No bend set-up: the graph and its table show the action at every bend. The anchor is a wiggle for that reason.
+        { text: 'With no bend and a wiggle of 0.5 m, the trial path costs 1.23 J·s more than the real one. Change one thing, as below: how much more now?',
+          hint: 'The extra cost is the wiggle’s own up-and-down speed, squared and added up over the flight. Ask what the change does to that speed.',
+          guess: { unit: 'J·s', tol: 0.1,
+                   from: { g: 9.8, bend: 0, wiggle: 0.5 },      // the anchor of the text: the set-up line lists only what differs
+                   value: function (p) { return action(p.g, p.bend, p.wiggle) - action(p.g, 0, 0); },
+                   then: [
+                     { g: 9.8, bend: 0, wiggle: 1.5 },
+                     { g: 4.9, bend: 0, wiggle: 0.5 },
+                     { g: 9.8, bend: 0, wiggle: 0.25 }
+                   ],                    // each names all three sliders: the anchor is not the default set-up
+                   how: 'The cost goes as the wiggle squared and has no gravity in it. Three times the wiggle: nine times 1.23. Half the gravity: no change. Half the wiggle: a quarter.',
+                   wrong: [
+                     // The cost in step with the wiggle: a₂/(0.5 m) where the law has its square.
+                     { value: function (p) { return p.wiggle === 0.5 ? null : (action(p.g, 0, 0.5) - action(p.g, 0, 0)) * Math.abs(p.wiggle) / 0.5; },
+                       say: 'That is the straight-line rule: the cost in step with the wiggle. The cost goes as the wiggle squared.' },
+                     // The cost in step with gravity, which the difference does not contain.
+                     { value: function (p) { return p.g === 9.8 ? null : (action(9.8, p.bend, p.wiggle) - action(9.8, 0, 0)) * p.g / 9.8; },
+                       say: 'That scales the cost with gravity. Gravity shifts both actions by the same amount, so the difference has no gravity in it.' }
+                   ] } }
+      ],
+      // Anchor: the default bend of 0.8 m, 0.790 J·s on the "Difference" rows; a bend of −0.8 m reads the same.
+      why: {
+        q: 'A bend of 0.8 m adds 0.79 J·s to the action, and a bend of −0.8 m adds the same. Why does a bend either way cost extra?',
+        options: [
+          'The real path is the shortest way from A to B',
+          'A bent path needs extra up-and-down speed, and speed costs action',
+          'Height gains and speed costs cancel; only the bend squared is left'
+        ],
+        answer: 2,
+        because: [
+          'It is not the shortest: a bend of −0.8 m flattens the path, makes it shorter, and still adds 0.79 J·s. Action adds up energy over time, not length.',
+          'Not at −0.8 m: that path is flatter, with less up-and-down speed, and still costs 0.79 J·s more. Height energy counts too; see what is left when both are added.',
+          'Yes. On the real path, what the height wins and what the changed speed costs cancel exactly. What is left goes as the bend squared: positive either way.'
+        ]
+      },
       explore: { title: 'The cheapest path' },
       build: function (g) {
         var steel = PW.mat(C.steel, { rough: 0.5, metal: 0.4 });
@@ -614,6 +654,29 @@
       },
       notYet: 'Can the number of animals in a forest jump about as wildly as these pendulums, never settling into a pattern?',
       notYetAt: 49,
+      // No tasks. Prediction: the rule "a start 100 times closer adds the same delay" does not hold in this island's
+      // numbers. Time until 1 rad apart at 120°, first gap 10⁻² to 10⁻⁶ rad: 6.9, 9.2, 11.8, 13.1, 13.6 s; from the
+      // first and the third the rule gives 16.7 s for the last, 23 % off (150°: 3.4, 5.2, 10.8, 10.9, 12.7 s).
+      // Boundary: the ghost is the locked joint, and released like this (both arms at one angle) the real joint bends
+      // at once at every angle, so there is no range where the old model is good enough to find the end of.
+      // Anchor of the why: the default run, 11.8 s on "Time until 1 rad apart", λ = 0.79 per s once the fit stops,
+      // so e^0.79 = 2.2 times a second; energy drift "under 0.0001 %". Question and options are kept to one or two
+      // lines each: with no task box the why sits above the controls, and the first slider must stay in view.
+      why: {
+        q: 'Released at 120°, a gap of 0.0001 rad grows to 1 rad in about 12 s. Why?',
+        options: [
+          'The second starts higher, with more energy',
+          'Each second multiplies the gap again',
+          'Rounding errors in the computer pile up'
+        ],
+        answer: 1,
+        because: [
+          'True, and with the joint locked that small extra would stay small: see the old model. A little more energy alone cannot make a gap grow ten thousand times.',
+          'Yes. The gap is multiplied, not added to: about 2.2 times each second here (λ = 0.79 per s). Twelve seconds of that turn 0.0001 rad into 1 rad.',
+          'It is not the arithmetic: both pendulums take identical steps and the energy drift stays under 0.0001 %. The equations themselves stretch the gap.'
+        ]
+      },
+      sweep: false,                    // every row is a moment of a chaotic run, or a fit still being made at 4 s
       ghost: {
         of: 4,
         text: 'The pale pendulum is the same arm with its joint locked. Its energy alone fixes its swing, so it repeats for ever and two copies would stay together. Free the joint and energy is no longer enough.'
@@ -834,6 +897,8 @@
     ];
 
     function kOf(m) { return m * Math.PI / LEN; }               // (N+1)·a = LEN
+    // Mode m's frequency over that of the straight line ω = ω₀·a·k of the graph (a smooth string); 1 for long waves.
+    function stringShare(m) { return Wm[m] / (W0 * s.a * kOf(m)); }
     function evaluate(t) {
       var N = s.N, j, m, row;
       for (j = 1; j <= N; j++) { y[j] = 0; vel[j] = 0; }
@@ -963,6 +1028,42 @@
       },
       notYet: 'Atoms in a molecule are held together like weights on springs. Do they shake in a few patterns like these?',
       notYetAt: 32,
+      tasks: [
+        // No prediction here: ω = 2ω₀·sin(ka/2) is a sine, and where it is nearly straight the answer is only "m
+        // times the lowest", which nothing wrong can be told from.
+        // Boundary: where the smooth-string rule (the straight line ω = ω₀·a·k on the graph) stops being good enough.
+        // stringShare(m) is the mode's frequency over the line's, from the numbers the graph draws. With 12 masses:
+        // 0.915 for mode 6 (phase speed 2.11 m/s), 0.885 for mode 7 (2.04 m/s); the line is ω₀·a = 2.31 m/s.
+        { text: 'With 12 masses, find the highest mode whose frequency is still within 10 % of the straight line on the graph, the rule for a smooth string.',
+          hint: 'On the straight line every wave runs at ω₀·a = 2.31 m/s. Compare "Phase speed" on the readout: within 10 % means above 2.08 m/s.',
+          done: function () {
+            return s.N === 12 && s.start === 'mode' && s.T > 0.5 && stringShare(s.mode) >= 0.9 && (s.mode === s.N || stringShare(s.mode + 1) < 0.9);
+          },
+          // What is off, in the page's control names; the mode itself is the search.
+          none: function () {
+            return s.N !== 12 ? 'Set "Number of masses" to 12.'
+              : s.start !== 'mode' ? 'Choose "One mode" in Start: a pluck or a hit is several modes at once.' : '';
+          },
+          at: { N: 12, start: 'mode', mode: 6 },
+          say: 'Up to mode 6 the row of masses acts like a smooth string. Shorter waves feel the gaps between the masses and fall below the line.' }
+      ],
+      // Anchor: the default six masses. Readout: 0.212 Hz in mode 1, 0.931 Hz in mode 6 (4.4 times); wavelengths 20 m
+      // and 3.33 m (6 times). Every mode is started with the amplitude A_MODE = 0.9 m.
+      why: {
+        q: 'With 6 masses, mode 1 swings at 0.212 Hz and mode 6 at 0.931 Hz. Why is mode 6 so much faster?',
+        options: [
+          'Neighbours move opposite ways, so each spring is stretched most',
+          'Its wave is six times shorter, and short waves swing faster',
+          'Its masses have a shorter way to go on each swing'
+        ],
+        answer: 0,
+        because: [
+          'Yes. In mode 1 neighbours move almost together and the springs hardly stretch. In mode 6 they move against each other: the hardest pull back, so the quickest swing.',
+          'True, but it does not say why, and six times shorter gives only 4.4 times the rhythm. Look at what the springs between neighbours have to do.',
+          'No: every mode here starts with the same height, 0.9 m. And for springs like these the rhythm does not depend on how far a mass swings.'
+        ]
+      },
+      sweep: { rows: [1, 2, 3, 4] },   // frequency, wavelength and the two speeds; row 0 ("1 of 12") only echoes the mode slider
       explore: { title: 'Weights on springs' },
       build: function (g) {
         var dark = PW.mat(C.slate, { rough: 0.8, emissive: 0.12 });
@@ -1174,7 +1275,7 @@
     var TH_DEEP = TH_FLOOR - 25 * DEG;     // quest: a nod this deep that still recovers
 
     var controls = [
-      { key: 'spin', label: 'Spin', lvl: 1, hardMin: 1, hardMax: 200, min: 8, max: 80, step: 1, value: 40, unit: 'rad/s' },
+      { key: 'spin', label: 'Spin rate', lvl: 1, hardMin: 1, hardMax: 200, min: 8, max: 80, step: 1, value: 40, unit: 'rad/s' },
       { key: 'tilt', label: 'Release angle from upright', plain: 'Starting lean', lvl: 1, hardMin: 1, hardMax: 100, min: 10, max: 70, step: 1, value: 30, unit: '°' },
       { key: 'trace', label: 'Path of the axis tip', plain: 'Show the path of the tip', lvl: 2, type: 'toggle', value: true },
       { key: 'kick', label: 'Kick it', lvl: 1, type: 'button' }
@@ -1295,6 +1396,29 @@
         after: 1
       },
       notYet: 'Why does a real top on a table straighten up by itself? Here the tip cannot slide, so it never does.',
+      // No tasks. Prediction: the one clean rule is Ω = M·g·l/(I₃·ω₃), and the readout row "Fast-top value" prints
+      // it for whatever spin is set; against the measured precession it is 4 % low at 40 rad/s and 14 % low at
+      // 20 rad/s (0.613 for 0.639, 1.226 for 1.431 rad/s). Boundary: the slowest spin that stays off the floor is
+      // the quest's own second step.
+      // Anchor of the why: released at 30°. Readout: 30.0° to 33.0° and 0.639 rad/s at 40 rad/s, 30.0° to 48.9° and
+      // 1.431 rad/s at 20 rad/s. Kept short for the same reason as on island 14: no task box, so the why sits above
+      // the controls.
+      why: {
+        q: 'From 30°, a top at 40 rad/s nods to 33.0°, at 20 rad/s to 48.9°. Why deeper?',
+        options: [
+          'Slow spin flings it outward less',
+          'Less spin to stand against gravity’s twist',
+          'It must fall further to circle fast enough'
+        ],
+        answer: 2,
+        because: [
+          'Nothing flings the top up or out. Gravity’s twist turns the axis sideways, round the circle; that circling is what carries the top, not an outward force.',
+          'True, but why a deeper nod and not just a steady lean? Released at rest, the top is not circling yet. It has to get that motion from somewhere.',
+          'Yes. Released at rest, the top falls until it circles fast enough to be carried. Half the spin needs over twice the circling (0.64, then 1.43 rad/s): a longer fall.'
+        ]
+      },
+      // The two precession rows. Row 0 ("30.0° to …") reads as the release angle, the drift is a moment of the run.
+      sweep: { rows: [1, 2] },
       build: function (g) {
         var dark = PW.mat(C.slate, { rough: 0.8, emissive: 0.1 });
         var steel = PW.mat(C.steel, { rough: 0.35, metal: 0.6 });
@@ -1523,7 +1647,7 @@
           'Taylor, Classical Mechanics, ch. 10 (Rotational Motion of Rigid Bodies)'
         ],
         hood: {
-          model: String.raw`A symmetric top on a fixed, frictionless point: \(M = 1\) kg, \(g = 9.81\ \mathrm{m/s^2}\), centre of mass \(l = 1.0\) m up the axis, \(I_1 = 1.2\) and \(I_3 = 0.4\ \mathrm{kg\,m^2}\) about the tip. Two constants: \(p_\psi = I_3\omega_3\) (the Spin slider) and \(p_\varphi = p_\psi\cos\theta_0\) (released at rest). The code integrates \(I_1\ddot\theta = -\partial U_\text{eff}/\partial\theta\), \(\dot\varphi = (p_\varphi-p_\psi\cos\theta)/(I_1\sin^2\theta)\) and \(\dot\psi = p_\psi/I_3 - \dot\varphi\cos\theta\), with \(U_\text{eff} = (p_\varphi-p_\psi\cos\theta)^2/(2I_1\sin^2\theta) + Mgl\cos\theta\).`,
+          model: String.raw`A symmetric top on a fixed, frictionless point: \(M = 1\) kg, \(g = 9.81\ \mathrm{m/s^2}\), centre of mass \(l = 1.0\) m up the axis, \(I_1 = 1.2\) and \(I_3 = 0.4\ \mathrm{kg\,m^2}\) about the tip. Two constants: \(p_\psi = I_3\omega_3\) (the Spin rate slider) and \(p_\varphi = p_\psi\cos\theta_0\) (released at rest). The code integrates \(I_1\ddot\theta = -\partial U_\text{eff}/\partial\theta\), \(\dot\varphi = (p_\varphi-p_\psi\cos\theta)/(I_1\sin^2\theta)\) and \(\dot\psi = p_\psi/I_3 - \dot\varphi\cos\theta\), with \(U_\text{eff} = (p_\varphi-p_\psi\cos\theta)^2/(2I_1\sin^2\theta) + Mgl\cos\theta\).`,
           method: String.raw`Fourth-order Runge–Kutta on \((\theta,\dot\theta,\varphi,\psi)\) in real time. Each substep is at most 1 ms, and shorter when the axis swings fast, so that it turns at most 1/60 rad per step; at most 800 substeps per frame. \(\sin\theta\) is floored at \(10^{-4}\) so the pole cannot divide by zero. "Kick it" adds 1.5 rad/s to \(\dot\theta\), limited to ±4 rad/s, and resets the energy reference. When the tilt reaches 107.6°, where the rim of the 0.9 m disc meets the floor, the run stops for 1.6 s and the top is released again. No random numbers.`,
           observables: String.raw`Measured precession: the code notes each moment \(\dot\theta\) turns from negative to positive (the tilt at its smallest) and divides the change in \(\varphi\) since the last one by the time between, so it is an average over one nod. Fast-top value: \(Mgl/(I_3\omega_3)\). Nutation range: the two angles where \(U_\text{eff} = E'\), found by marching 0.002 rad from the present tilt and then 40 bisections. Energy drift: the change of \(E' = \tfrac12I_1\dot\theta^2 + U_\text{eff}\) divided by \(Mgl\). Upright threshold: \(\sqrt{4MglI_1}/I_3 = 17.2\) rad/s. The graph is \(U_\text{eff}-E'\), in mJ when the well is shallower than 0.05 J.`,
           units: String.raw`SI and real time for the tilt and the precession. The amber mark on the disc turns at one fifth of the true spin so that the eye can follow it. Arrows: angular momentum 0.085 m per kg·m²/s, torque 0.16 m per N·m. The weight arrow has a fixed length of 0.8 m and is not to scale. The floor dial reads the precession angle.`,

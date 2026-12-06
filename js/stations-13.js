@@ -23,7 +23,7 @@
     controls.forEach(function (c) { o[c.key] = c.type === 'button' ? 0 : c.value; });
     return o;
   }
-  function css(hex) { return PW.css(hex); }
+  var css = PW.css;
   function rgba(hex, a) { return 'rgba(' + ((hex >> 16) & 255) + ',' + ((hex >> 8) & 255) + ',' + (hex & 255) + ',' + a + ')'; }
   function at(parent, obj, x, y, z) { obj.position.set(x, y, z); parent.add(obj); return obj; }
   function text(parent, str, x, y, z, h, color) {
@@ -833,6 +833,35 @@
       notYet: 'Every cell in you carries the same DNA. So what decides which genes a cell reads, and when?',
       notYetAt: 45,
       explore: { start: { view: 'melt', T: 50 } },
+      // No checked task. No prediction: T_m is not a ratio law (63.6, 75.6 and 90.4 °C at 20, 50 and 80 % G·C) and
+      // the readout shows it; the copying view prints its expected error rate. No boundary: every threshold here is
+      // one slider moved to a number the readout already gives.
+      // Sweep: T_m (row 1) is the result. "Pairs closed" (row 0) starts with the Monte Carlo count of one moment, and
+      // rows 3 and 4 start with the fixed 30 pairs and 60 bits. In Copying rows 0 and 1 are counters (bases copied,
+      // errors left in); the reading there is row 2, the measured error rate, about 19 000 bases into a run: it has
+      // no number while no error has been left in, and it is still settling, which the sweep's own caption says.
+      // An empty list is not used for a view: the engine refreshes the Sweep button only on arrival, so a view with
+      // no rows would leave a button that vanishes when pressed. Reading has no slider and so no sweep.
+      sweep: { rows: function (p) { return p.view === 'copy' ? [2] : [1]; } },
+      // Numbers: this island's closedShare for the default sequence (50 % G·C): 88.7 % closed at 65 °C, 16.1 % at
+      // 85 °C. With the coupling taken out (σ = 1 in the same code) it is 61.8 % and 47.2 %, and the fall from 90 %
+      // to 10 % closed takes 16.5 to 165 °C instead of 64.5 to 88 °C. The uncoupled figures are not on the page: they
+      // are this model's own pair weights with every pair independent (15 A·T pairs 43.4 % and 15 G·C pairs 80.2 %
+      // closed at 65 °C, 29.7 % and 64.6 % at 85 °C, from the ΔG row's formula), recomputed by the checker.
+      why: {
+        q: 'With half its pairs G·C, the helix is 89 % closed at 65 °C and 16 % closed at 85 °C. Why does it let go over so few degrees?',
+        options: [
+          'Every pair breaks at one set temperature, near 76 °C',
+          'Neighbours hold each other, so pairs let go in long stretches',
+          'Heat favours loose, floppy strands more and more as it rises'
+        ],
+        answer: 1,
+        because: [
+          'No pair has a breaking point. With this model\'s pair energies, pairs free to open one by one would only go from 62 % to 47 % closed over these 20 degrees.',
+          'Yes. Opening a pair inside a closed stretch costs extra, so a pair rarely opens alone. Stretches hold or let go together, and that makes the change sharp.',
+          'True, and that is why it melts at all. But alone this shift is gradual: it would take far more than 20 degrees. Something makes the pairs act together.'
+        ]
+      },
       level: 'Second-year university',
       law: 'ΔG = ΔH − TΔS;  2 bits per base pair',
       text: 'DNA is two strands held together by base pairs: A with T, G with C. Heat it and the pairs let go, the weak A·T stretches and the ends first. A polymerase copies each strand and checks its work. A ribosome reads the copy three bases at a time and builds a protein.',
@@ -1354,6 +1383,44 @@
       },
       notYet: 'This turbine never slips. But how can one molecule turn fuel into steady motion while water molecules batter it?',
       notYetAt: 44,
+      tasks: [
+        // No prediction: the stall value goes as one over the ring size (196, 157 and 112 mV), a clean ratio, but the
+        // graph prints all three at every setting and the gauge prints the present one.
+        // Boundary: can a weak gradient still make ATP? Judged on the numbers as the readout rounds them. With the
+        // ATP level at its default (3.5; the slider is level 3) only the ring of 14 does it: at ΔpH 0.75 it makes
+        // 20 ATP per second at 80 mV (Δp 124 mV) and 29 at 85 mV (Δp 129 mV), 37 at 90 mV (134 mV: too high). The
+        // ring of 10 stalls at 157 mV and the ring of 8 at 196 mV, so below 130 mV both burn ATP. In Expert a lower
+        // ATP level is a second way.
+        { text: 'Keep the pump on. Make at least 20 ATP per second from a proton-motive force Δp of 130 mV or less.',
+          hint: 'At a low Δp each proton brings less energy. Ask which ring gathers more protons for each ATP.',
+          done: function () { return built && s.pump === true && Math.round(s.dp) <= 130 && s.w > 0 && Math.round(3 * s.w) >= 20; },
+          none: function () {
+            if (!built) return '';
+            if (s.pump === false) return 'The pump is off, so the gradient is running down: switch it on.';
+            if (Math.round(s.dp) > 130) return 'Δp is ' + fmt(s.dp, 0) + ' mV, above 130: lower Membrane voltage Δψ or ΔpH.';
+            if (!(s.w > 0)) return 'At this Δp this ring makes no ATP: Δp is at or below its stall value.';
+            if (Math.round(3 * s.w) < 20) return 'Only ' + fmt(3 * s.w, 0) + ' ATP per second here: not yet 20.';
+            return '';
+          },
+          at: { psi: 85, dpH: 0.75, ring: '14', pump: true },
+          say: 'A weak gradient still pays for ATP when enough protons share the cost: a ring of 14 spends 4.67 on each ATP, a ring of 10 only 3.33.' }
+      ],
+      // Numbers from the readout at the defaults: Δp 194 mV = 18.8 kJ/mol per proton, 3.33 protons per ATP, ATP
+      // needs 50.5 kJ/mol; the gauge and the graph give the stall at 157 mV for the ring of 10.
+      why: {
+        q: 'With its ring of 10 the turbine stalls at Δp = 157 mV, though protons still push inward. Why does it stop there?',
+        options: [
+          'Friction: a push below 157 mV is too weak to turn it',
+          'One proton then brings less energy than one ATP costs',
+          'The protons spent on one ATP bring exactly its cost'
+        ],
+        answer: 2,
+        because: [
+          'It is not friction: below 157 mV the rotor does not stick, it turns the other way. Stall is a balance of energies, not a jam.',
+          'True, but true at 194 mV too: one proton brings 18.8 kJ/mol and an ATP costs 50.5, yet the motor runs. Protons pay as a team.',
+          'Yes. Each ATP takes 3.33 protons. At 157 mV they bring 50.5 kJ/mol, just what the ATP costs, so steps forward and back are equally likely.'
+        ]
+      },
       level: 'Upper-division',
       law: 'Δp = Δψ + (2.303RT/F)·ΔpH',
       text: 'Burning food pumps protons across a membrane. They flow back through a turbine, ATP synthase. Each proton turns the ring one notch, and every third of a turn the head makes one ATP. Weaken the gradient and the motor stalls. Weaken it more and it runs backward, burning ATP.',
@@ -1501,6 +1568,8 @@
           for (k = 0; k < 3; k++) {
             var st = stallPmf(RINGS[k], s.logQ);
             dot(ctx, ax.X(st), ax.Y(0), RINGS[k] === s.n ? 4.5 : 3, css(RING_HEX[k]), RINGS[k] !== s.n);
+            // The ring size written at its stall dot: 8 and 14 share a colour under blue-yellow colour blindness.
+            note(ctx, String(RINGS[k]), ax.X(st), ax.Y(0) + 11, css(RING_HEX[k]), 'center');
             note(ctx, RINGS[k] + ' subunits: stall ' + fmt(st, 0) + ' mV', ax.x1 - 5, ax.y1 - 36 + 13 * k, css(RING_HEX[k]), 'right');
           }
           note(ctx, 'makes ATP', ax.x0 + 6, ax.y0 + 10, MUTED);
@@ -1930,6 +1999,15 @@
       draw(0);
     }
 
+    // For the checked tasks. Forward steps per backward step at load F, with the ATP level and temperature as set.
+    function ratioAt(F) { return walkerRates(F, s.atp, s.T, tmpW).r; }
+    // The efficiency the readout shows, in % to one decimal; null when the walker does no work (no load, or held or
+    // dragged back).
+    function efficiencyNow() {
+      var dG = fuelATP(s.atp, s.T), work = s.F * D_STEP * (s.r - 1) / (s.r + 1);
+      return s.F < 0.05 || work <= 0.005 * dG ? null : Math.round(1000 * work / dG) / 10;
+    }
+
     // Forward steps per backward step, as words: '46 : 1' or '1 : 6.5'.
     function ratioText(r) {
       var q = r >= 1 ? r : 1 / r, t = fmt(q, q < 9.95 ? 1 : 0);
@@ -2019,6 +2097,58 @@
       },
       notYet: 'A walker would need about two weeks to cross a metre of nerve. So how do nerves send messages in a blink?',
       notYetAt: 47,
+      tasks: [
+        // Anchor and scale. The ratio of forward to backward steps falls by the same factor for each equal step of
+        // load (Carter and Cross's fit, 802·e^(−0.95·F/pN) at 298 K): 802 with no load, 120 at 2 pN (119.95), so
+        // 6.69 per 2 pN; then 17.9 at 4 pN and 2.68 at 6 pN. The ratio does not depend on the ATP level; the
+        // temperature is set because it does depend on that. The readout row shows it only for the load that is set.
+        { text: 'With no load the walker takes 802 forward steps for each backward one; at 2 pN, 120. Set the load below: how many forward steps per backward one?',
+          hint: 'From 0 to 2 pN the ratio was divided by 6.7. Ask what each further 2 pN does: take the same number off, or divide again?',
+          guess: { tol: 0.1,
+            value: function () { return s.r; },
+            from: { load: 2, T: 298 },
+            then: [{ load: 4, T: 298 }, { load: 6, T: 298 }],
+            how: 'Each 2 pN of load divides the ratio by the same 6.7: 802, 120, 18, then 2.7. Equal steps of load, equal factors.',
+            wrong: [
+              { value: function () { return s.F > 0 ? ratioAt(2) * 2 / s.F : null; },
+                say: 'That takes the ratio as one over the load. It falls faster: each extra 2 pN divides it by 6.7 again.' },
+              { value: function () { return ratioAt(2); },
+                say: 'That is the ratio at 2 pN again. More load makes backward steps more likely.' }
+            ] } },
+        // Challenge. Best: every slider step of load (91), ATP (75) and temperature (21), 143 325 set-ups, with this
+        // file's own walkerEfficiency: 42.5 % at 4.8 pN, ATP slider 0 (1 µM), 280 K. Load alone gives 30.2 % at most
+        // (4.7 pN), load and temperature 31.2 %, load and ATP 42.3 %. So the goal needs the ATP slider as well as
+        // the load (38.4 % at 4.8 pN with the ATP slider at 0.75, 37.3 % at 1). The number is the readout's own, shown
+        // to one decimal. It needs no run: the engine counts it once it has stood still for half a second.
+        // `at` is the best set-up found, for the self-test: at the defaults (no load) there is no number.
+        { text: 'Push the walker\'s efficiency (work/fuel) to 38 % or more. Load, ATP and temperature all count.',
+          at: { load: 4.8, atp: 0, T: 280 },
+          hint: 'One ATP is worth less when ATP is scarce, yet the stall force stays where it is.',
+          score: { unit: '%', better: 'high', best: 42.5, goal: 38,
+            value: function () { return efficiencyNow(); },
+            none: function () {
+              return s.F < 0.05 ? 'With no load the walker does no work: that set-up does not count.'
+                : efficiencyNow() === null ? 'At this load the walker is held or dragged back and does no work: that set-up does not count.' : null;
+            } } }
+      ],
+      // Numbers: defaults, 30 s of run: drift +7.5 ± 0.4 nm/ms flashing; −0.05 ± 0.06 with the flashing off, and
+      // +0.01 ± 0.06 at 320 K. The teeth are 10.0 k_BT high at 298 K (readout). Hops with the teeth held on, counted
+      // with this file's ratchetStep on 150 particles over 6 ms (a minute of screen time): 1 valley to the right and
+      // 2 to the left at 298 K, 7 and 9 at 320 K.
+      why: {
+        q: 'Flashing, the lopsided sawtooth carries its particles forward at about 8 nm/ms. Held on, the same teeth give no drift at all. Why can shaking alone not move them along?',
+        options: [
+          'Both ways out of a valley climb equally high, so hops balance',
+          'Kicks come equally from left and right, so they cancel out',
+          'The kicks are too weak to lift particles over a tooth'
+        ],
+        answer: 0,
+        because: [
+          'Yes. Left or right, the climb is the same 10 k_BT: the steep side is harder but shorter. Hops balance exactly. One-way motion needs energy from outside: the flashing.',
+          'True, but not enough: on a lopsided track, equal kicks might still favour the gentle side. They do not, and the reason is in the heights.',
+          'A few particles do get over, about as many each way. And warmer does not help: at 320 K, with stronger kicks and more hops, the drift is still zero.'
+        ]
+      },
       explore: { title: 'A molecule that walks' },
       level: 'Upper-division',
       law: 'dx = (F/γ)·dt + √(2D·dt)·ξ,  D = k_BT/γ',

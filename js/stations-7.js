@@ -54,14 +54,38 @@
     ctx.moveTo(px - 3, b); ctx.lineTo(px + 3, b);
     ctx.stroke();
   }
+  // items: [color, text, dash]. A dash array (optional) draws the swatch dashed like its curve, so the key does not
+  // rest on hue alone.
   function legend(ctx, x, y, items) {
     ctx.save();
     ctx.font = FONT; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
     for (var i = 0; i < items.length; i++) {
       ctx.fillStyle = items[i][0];
-      ctx.fillRect(x, y + i * 14 - 1, 12, 3);
+      if (items[i][2]) {
+        ctx.strokeStyle = items[i][0]; ctx.lineWidth = 2;
+        ctx.setLineDash(items[i][2]);
+        ctx.beginPath(); ctx.moveTo(x, y + i * 14); ctx.lineTo(x + 14, y + i * 14); ctx.stroke();
+        ctx.setLineDash([]);
+      } else ctx.fillRect(x, y + i * 14 - 1, 12, 3);
       ctx.fillText(items[i][1], x + 17, y + i * 14);
     }
+    ctx.restore();
+  }
+  // A dashed series, clipped to the frame. Drawn here because PW.plotLine clears the dash before it strokes.
+  function dashLine(ctx, ax, xs, ys, color, width, dash) {
+    var n = Math.min(xs.length, ys.length), pen = false, i, px, py;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(ax.x0, ax.y0, ax.x1 - ax.x0, ax.y1 - ax.y0); ctx.clip();
+    ctx.beginPath();
+    for (i = 0; i < n; i++) {
+      px = ax.X(xs[i]); py = ax.Y(ys[i]);
+      if (!isFinite(px) || !isFinite(py)) { pen = false; continue; }
+      px = Math.max(-20000, Math.min(20000, px)); py = Math.max(-20000, Math.min(20000, py));
+      if (pen) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      pen = true;
+    }
+    ctx.setLineDash(dash); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round';
+    ctx.stroke();
     ctx.restore();
   }
   function dot(ctx, x, y, r, color, hollow) {
@@ -300,6 +324,14 @@
       drawAtoms();
     }
 
+    // Of the atoms that reach the second magnet (along z), the share that goes up there: each enters it in the
+    // state +a, as in step(). The readout's "then … at the second magnet".
+    function secondUp() {
+      tmpN[0] = Math.sin(s.alpha); tmpN[1] = 0; tmpN[2] = Math.cos(s.alpha);
+      return pUp(tmpN, 0);
+    }
+    var heard = { up: 0, down: 0 };                              // sound: the counts at the last frame that was heard
+
     function makeMagnet(geoms, name) {
       var grp = new THREE.Group();
       var matN = PW.mat(C.coral, { emissive: 0.25, rough: 0.5 }), matS = PW.mat(C.sky, { emissive: 0.25, rough: 0.5 });
@@ -333,6 +365,57 @@
       },
       notYet: 'This island measures one spin at a time; it cannot say what happens when two spins are born linked.',
       notYetAt: 26,
+      tasks: [
+        // Anchor: the default set-up (+z, analyser at 60°), where the readout shows P(up) = 0.750. The set-ups add the
+        // second magnet along z behind the "up" beam. An atom leaves the first magnet along the analyser, so the angle
+        // to z is again 60° (0.75), or 120° (0.25: up and down swap). No formula is needed beyond the anchor.
+        // The answer is the readout's "then … at the second magnet", which shows only once the set-up is applied.
+        // 120° is asked first: at 60° the answer is the number the text prints.
+        { text: 'Spin +z, analyser at 60°: P(up) is 0.75. Add the second magnet, along z, as below. Of the atoms that reach it, what share goes up there?',
+          hint: 'After the first magnet an atom points along the analyser. Ask what angle the second magnet makes with that.',
+          guess: { tol: 0.1,
+                   from: { prep: 'zp', alpha: 60, chain: false },
+                   value: function () { return s.chain ? secondUp() : null; },
+                   then: [{ prep: 'zp', alpha: 120, chain: true }, { prep: 'zp', alpha: 60, chain: true }],
+                   how: 'The first magnet leaves each atom pointing along the analyser. At 60° from z the odds are the anchor\'s again: 0.75. At 120°, up and down swap: 0.25.',
+                   wrong: [
+                     { value: function () { return 1; },
+                       say: 'That takes the atoms to remember they began as +z. The first magnet wiped that out: they now point along the analyser.' },
+                     // The share of all atoms from the oven that end up in the last "up" spot: first magnet times second.
+                     { value: function () { return s.chain ? pUp(PREP.zp, s.alpha) * secondUp() : null; },
+                       say: 'That is the share of all the oven\'s atoms that go up twice. The question is about those that reach the second magnet.' },
+                     // At 120° only: the anchor's own number, carried over unchanged.
+                     { value: function () { return s.chain && Math.abs(s.alpha - 120 * DEG) < 1e-6 ? 0.75 : null; },
+                       say: 'That is the share at 60°. At 120° the atom leans past sideways: it is nearer to down along z than to up.' }
+                   ] } }
+      ],
+      why: {
+        q: 'Spin along +z, analyser at 60°: three atoms in four land in the up spot, the rest in the down spot. Why does none land in between?',
+        options: [
+          'The oven sends out two kinds of atom, up and down',
+          'The tilt only sets the odds: 0.75 for up here',
+          'Spin measured along any axis has only two possible values'
+        ],
+        answer: 2,
+        because: [
+          'Every atom leaves the oven in the same state, +z. Set the analyser to 0° and all of them go up: none was a down atom.',
+          'True, but that only says how often each spot is hit. It does not say why there are just two spots to hit.',
+          'Yes. Measured along any direction, a spin gives +ħ/2 or −ħ/2 and nothing else. The angle between spin and magnet only sets the odds: cos²(30°) = 0.75.'
+        ]
+      },
+      // Row 0 is a counter and row 1 a fraction of it: both are still moving 4 s in (the Sweep view flagged row 1
+      // in 5 runs of 9). Rows 2 to 4 are results.
+      sweep: { rows: [2, 3, 4] },
+      // One click per atom that reaches the screen, high for "up" and low for "down": the odds, heard. At 12 atoms a
+      // second this stays under the engine's 20 ticks. A new count (the totals fall back to zero) is not a landing.
+      sound: function (p, snd) {
+        var du = s.up - heard.up, dd = s.down - heard.down;
+        heard.up = s.up; heard.down = s.down;
+        if (du < 0 || dd < 0) return;
+        if (du > 0) snd.tick(880, 0.6);
+        if (dd > 0) snd.tick(440, 0.6);
+      },
+      soundNote: 'Sound: one click for each atom that reaches the screen, high for up and low for down.',
       explore: { text: 'The arrow on the sphere is a spin. The bench fires atoms in that same state through a tilted magnet: each one goes up or down, never in between. The tilt only sets the odds. Press Measure and the spin itself must choose.' },
       level: 'Upper-division',
       law: 'P(↑) = cos²(Θ/2)',
@@ -787,6 +870,26 @@
         miss: 'Many think a plan made at the start explains it. A test settles it: real pairs link more strongly than any plan can.'
       },
       notYet: 'Real experiments lose many particles on the way, which leaves a gap a hidden plan could hide in; here every pair arrives.',
+      // No tasks. Every reading here is a count that is still growing, and the two laws (−cos Δ and the straight line)
+      // are formulas to plug in, not a scaling from one case.
+      // Anchor: the default dials, 0° and 45°. The readout's theory value is −0.707 with the quantum rule and −0.500
+      // with hidden instructions. 2 and 2.83 are the CHSH values of the Theory tab and of the four-angle test.
+      why: {
+        q: 'With the dials 45° apart, real pairs give E = −0.707; the hidden-instruction pairs give only −0.500. Why can no plan made at the source do as well?',
+        options: [
+          'Real pairs signal each other when measured; plan pairs cannot',
+          'A plan must fix every answer before the dials are set',
+          'This plan links the answers in a straight line with angle'
+        ],
+        answer: 1,
+        because: [
+          'No signal passes: each side stays a fair coin, about 50 % +1, whatever the far dial does. The link shows only when the two lists are compared.',
+          'Yes. Each particle carries an answer for every angle, blind to the far dial. In the four-angle CHSH test any such list scores 2 at most; real pairs score 2.83.',
+          'True of this plan: its straight line gives −0.500 at 45° where real pairs give −0.707. But the reason must hold for every possible plan.'
+        ]
+      },
+      // Every readout row is a running count or an average over it: none is a result 4 s into a run.
+      sweep: false,
       explore: { title: 'Linked particles' },
       level: 'Graduate',
       law: 'E(a, b) = −cos(a − b),  S = 2√2 > 2',
@@ -1265,6 +1368,19 @@
       realBars.instanceMatrix.needsUpdate = true;
       ghostBars.instanceMatrix.needsUpdate = true;
     }
+    // Lowest level: how much longer the ghost's dashed bar (Boltzmann's share) is than the solid one (the exact
+    // fixed-N share), as a fraction. The same two numbers ghostDraw() turns into bar lengths.
+    function ghostGap() { return GS * occ('classical', -s.muAll.classical / s.T) / lvlExact[0] - 1; }
+    // The same gap for N fermions at temperature T, whatever the controls say (the task asks whether one particle more
+    // could still pass). Infinity beyond the island's 40 particles.
+    // "Within 10 %" as the task's note prints the gap, to one decimal: 10.0 % passes, 10.1 % does not.
+    function ghostNear(g) { return Math.abs(g) < 0.1005; }
+    var gapTmp = new Float64Array(NL);
+    function ghostGapAt(N, T) {
+      if (N > NMAX) return Infinity;
+      canonical('fermi', N, T, solveMu('fermi', N, T), gapTmp);
+      return GS * occ('classical', -solveMu('classical', N, T) / T) / gapTmp[0] - 1;
+    }
     function draw(dt) {
       var f = dt > 0 ? 1 - Math.exp(-dt * 9) : 1;
       for (var j = 0; j < s.N; j++) {
@@ -1330,6 +1446,60 @@
       },
       notYet: 'Nothing here says what refusing to share does inside an atom, where electrons are the refusers.',
       notYetAt: 30,
+      tasks: [
+        // 1. Anchor and scale. Cold fermions fill the lowest level's 4 slots and no more, so its share is 4/N:
+        // 0.20 at N = 20 (the readout's "expected"), then 0.10 at 40, 0.40 at 10, 0.50 at 8 (exact fixed-N values).
+        { text: 'Fermions at 0.05 Δ/k: with 20 particles, the share in the lowest level reads 0.20. Change only the number of particles, as below: what share now?',
+          hint: 'Count slots. How many fermions can the lowest level hold, whatever the number of particles?',
+          guess: { tol: 0.1,
+                   from: { kind: 'fermi', T: 0.05, N: 20 },
+                   value: function () { return s.kind === 'fermi' ? s.n0th : null; },
+                   then: [{ kind: 'fermi', T: 0.05, N: 40 }, { kind: 'fermi', T: 0.05, N: 10 }, { kind: 'fermi', T: 0.05, N: 8 }],
+                   how: 'The lowest level has 4 slots, one fermion each: 4 particles at most. The share is 4 over the number: 4/40 = 0.10, 4/10 = 0.40, 4/8 = 0.50.',
+                   wrong: [
+                     { value: function () { return 4 / 20; },
+                       say: 'That keeps the share at 0.20. The lowest level is full with 4 fermions: with another number of particles, 4 is another share.' },
+                     { value: function () { return (4 / 20) * s.N / 20; },
+                       say: 'That scales the share with the number of particles. The lowest level holds 4 whatever the number: the share goes the other way.' }
+                   ] } },
+        // 2. Boundary: how crowded can fermions be before the old model (the classical gas of island 8) fails, however
+        // hot? Criterion: in the lowest level the dashed bar within 10 % of the solid one. Swept with this island's own
+        // solveMu and canonical over every slider step (N 4 to 40, T 0.05 to 6: 4,440 set-ups): 114 pass, all with
+        // N ≤ 6: N = 4 from T = 2.95 up, N = 5 from 4.25, N = 6 from 5.55 (5.50 reads 10.0 % and passes too: 11 set-ups). N = 7 is 11.2 % off at T = 6,
+        // N = 8 13.1 %; the gap falls steadily with T. So the largest number is 6, and it needs the top of the slider.
+        // The task asks for the largest number, not for any set-up that passes: Try-it 3 hands over N = 4, T = 6, and
+        // N = 4 also passes at T ≤ 0.30, where both models just fill the 4 slots. The limit of 6 Δ/k is stated because a
+        // typed temperature goes to 50, where the short ladder fills evenly and even 20 particles pass (4.5 % at T = 50).
+        // At the default (N = 20, T = 1) the dashed bar is 219 % too long.
+        { text: 'Fermions, "Show the old model" ticked, 6 Δ/k at most. Find the largest number of particles whose lowest dashed bar comes within 10 % of the solid bar.',
+          hint: 'Fewer particles and more heat bring the two bars together. For each number of particles, try the hottest setting first.',
+          done: function () { return s.kind === 'fermi' && s.ghost && s.T <= 6 && ghostNear(ghostGap()) && !ghostNear(ghostGapAt(s.N + 1, 6)); },
+          none: function () {
+            if (s.kind !== 'fermi') return 'This task is about fermions: set Kind of particle to Fermions.';
+            if (!s.ghost) return 'Tick "Show the old model" to see the dashed bars.';
+            if (s.T > 6) return 'This task stops at 6 Δ/k: bring Temperature back down.';
+            var g = ghostGap();
+            if (!ghostNear(g)) return 'Lowest level: the dashed bar is ' + PW.fmt(100 * g, g < 0.2 ? 1 : 0) + ' % longer than the solid one.';
+            return ghostNear(ghostGapAt(s.N + 1, 6)) ? 'Within 10 % with ' + s.N + ' particles. A larger number can still do it: try one more.' : null;
+          },
+          at: { kind: 'fermi', N: 6, T: 6, ghost: true },
+          say: 'Six fermions in 48 slots, near the top of the slider: with seven the old model stays 11 % off. Even a thin, hot crowd feels the rule.' }
+      ],
+      // Anchor: T = 0.05 Δ/k and the default 20 particles. Fermions: levels 0 to 4Δ hold 4 each; bosons: share 1.00.
+      why: {
+        q: 'At 0.05 Δ/k, 20 fermions stay stacked up to the level at 4Δ, while 20 bosons all drop into the lowest level. What stops the fermions from dropping too?',
+        options: [
+          'Fermions push each other away, like equal charges',
+          'A state with two fermions in one slot cancels to zero',
+          'The lowest level has only four slots'
+        ],
+        answer: 1,
+        because: [
+          'No force acts here: the model has no interactions at all. The rule lies in how states are counted, not in a push.',
+          'Yes. Swapping two identical fermions flips the sign of their wave. With both in one slot the swap changes nothing, so the wave equals minus itself: zero.',
+          'True, but the same four slots hold all 20 bosons. What counts is the rule that a slot takes one fermion at most.'
+        ]
+      },
       explore: { title: 'Crowds of particles' },
       level: 'Graduate',
       law: 'n(ε) = 1 / (e^((ε−μ)/kT) ± 1)',
@@ -1494,6 +1664,9 @@
               }
               ctx.stroke();
               ctx.restore();
+            } else if (kd === 'classical') {
+              // Boltzmann dotted: under blue-yellow colour blindness its mint merges with the sky of Fermi–Dirac.
+              dashLine(ctx, axs, curveX, curveY, PW.css(KIND[kd].hex), kd === s.kind ? 2.8 : 1.4, [2, 3]);
             } else PW.plotLine(ctx, axs, curveX, curveY, PW.css(KIND[kd].hex), kd === s.kind ? 2.8 : 1.1);
           }
           for (i = 0; i < NL; i++) lvlY[i] = occ(s.kind, (i - s.mu) / s.T);
@@ -1505,7 +1678,7 @@
             }
           }
           legend(ctx, axs.X(6.2), axs.Y(ymax * 0.93), [[PW.css(C.sky), 'Fermi–Dirac'], [PW.css(C.amber), 'Bose–Einstein'],
-            s.ghost ? [PW.css(C.paper), 'Boltzmann (old model)'] : [PW.css(C.mint), 'Boltzmann'],
+            s.ghost ? [PW.css(C.paper), 'Boltzmann (old model)', [6, 4]] : [PW.css(C.mint), 'Boltzmann', [2, 3]],
             [PW.css(C.white), 'rings: the spheres, averaged']]);
         }
       },
@@ -1890,6 +2063,42 @@
       },
       notYet: 'The dots here are plain points; nothing says how the first hydrogen became the carbon and iron we are made of.',
       notYetAt: 29,
+      tasks: [
+        // No prediction: the Hubble rate today is fixed, so no control changes one part of a simple law by a round
+        // factor, and z = 1/a − 1 stands printed beside a.
+        // Challenge: the age today, the readout's "Age today t₀". Swept with this island's own buildModel over every
+        // step of the two sliders (Ω_m 0 to 2, Ω_Λ 0 to 1.5, steps of 0.01: 30,351 mixes, the trace of radiation in as
+        // for every slider mix): 29,979 have a Big Bang. Oldest: 60.94 Gyr at Ω_m = 0.10, Ω_Λ = 1.35 (one step more
+        // dark energy and it bounced: no Big Bang). 190 mixes pass 28 Gyr, all with Ω_m ≤ 0.21 and Ω_Λ ≥ 0.93, close to
+        // that edge; none lies between 27.95 and 28, where the readout would round to the goal. Ours: 13.8 Gyr.
+        // Best with one slider moved from ours: 20.3 Gyr (Ω_m = 0) or 21.3 Gyr (Ω_Λ = 1.5); the presets give 14.4 at most.
+        // The age is known the moment a slider moves; the engine counts it once it has stood still for half a second.
+        { text: 'Build the oldest universe that still began with a Big Bang: an Age today above 28 Gyr. Ours is 13.8 Gyr old.',
+          hint: 'The Hubble rate today is fixed. Ask which mix expanded more slowly in the past, and how far you can push it before the Big Bang is lost.',
+          score: { unit: 'Gyr', better: 'high', best: 60.94, goal: 28,
+                   value: function () { var m = s.m; return m && m.bang ? m.age * T_H : null; },
+                   none: function () { var m = s.m; return m && !m.bang ? 'This universe had no Big Bang, so it has no age: it does not count.' : null; } } }
+      ],
+      // Anchor: "Our universe" (the default), played from the start. The readout's trend word is "slowing down" up to
+      // t = 7.6 Gyr (q = 0 at a = 0.608, z = 0.645), then "speeding up". Matter only: q = 0.50 throughout.
+      // Explore shows neither the q row nor the playhead's time.
+      why: {
+        q: 'Our universe: Deceleration q reads "slowing down" until about t = 7.6 Gyr, then "speeding up". Why does the expansion switch?',
+        options: [
+          'Dark energy gets denser as the universe ages',
+          'Galaxies pull on each other less once they are far apart',
+          'Matter thins out as space grows; dark energy does not'
+        ],
+        answer: 2,
+        because: [
+          'It does not: in the law Ω_Λ carries no power of a, so each bit of space holds the same dark energy at all times. Matter is what changes.',
+          'Only half of it: with matter alone the braking fades but never becomes a push. Choose Matter only: q stays at 0.50 for ever.',
+          'Yes. Matter\'s braking fades as 1/a³ while dark energy\'s push per volume stays the same. At a = 0.61 the push overtakes the braking.'
+        ],
+        explore: false
+      },
+      // "Age today" is a result. The Hubble rate and q are read at the playhead, which is still moving 4 s in.
+      sweep: { rows: [1] },
       level: 'Graduate',
       law: '(ȧ/a)² = H₀²·(Ω_r/a⁴ + Ω_m/a³ + Ω_k/a² + Ω_Λ)',
       text: 'Every dot is a galaxy. Space itself stretches, so each galaxy sees all the others move away, faster with distance. Matter slows the stretching and dark energy speeds it up. Change the mix and watch a universe coast, speed up, or fall back in a big crunch.',
@@ -2036,7 +2245,8 @@
           var axs = PW.axes(ctx, w, h, { xmin: x0, xmax: x1, ymin: 0, ymax: A_VIEW,
             xLabel: 'time from today (Gyr)', yLabel: 'scale factor a', xTicks: 5, yTicks: 4 });
           PW.plotLine(ctx, axs, edsX, edsY, 'rgba(255,107,94,0.55)', 1.1);
-          PW.plotLine(ctx, axs, milX, milY, 'rgba(139,151,184,0.7)', 1.1);
+          // The empty universe dashed: its steel and the sky of "ours" merge under red-green colour blindness.
+          dashLine(ctx, axs, milX, milY, 'rgba(139,151,184,0.8)', 1.2, [4, 3]);
           PW.plotLine(ctx, axs, oursX, oursY, 'rgba(88,196,246,0.6)', 1.1);
           PW.plotLine(ctx, axs, selfX, selfY, PW.css(C.amber), 2.6);
           ctx.save();
@@ -2050,7 +2260,7 @@
           dot(ctx, axs.X(0), axs.Y(1), 3.5, PW.css(C.white), false);
           dot(ctx, axs.X(s.t * T_H), axs.Y(Math.min(s.a, A_VIEW)), 5, PW.css(C.amber), true);
           legend(ctx, axs.X(x0 + 0.05 * (x1 - x0)), axs.Y(A_VIEW * 0.93), [[PW.css(C.amber), 'this universe'], [PW.css(C.sky), 'ours'],
-            [PW.css(C.coral), 'matter only'], [PW.css(C.steel), 'empty'], [PW.css(C.white), 'today, a = 1']]);
+            [PW.css(C.coral), 'matter only'], [PW.css(C.steel), 'empty', [4, 3]], [PW.css(C.white), 'today, a = 1']]);
         }
       },
       deep: {
