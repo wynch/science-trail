@@ -684,6 +684,9 @@
         { key: 'mu', label: 'Friction μ', plain: 'Roughness of the table', lvl: 2, min: 0, max: 0.6, hardMax: 1.5, step: 0.02, value: 0.2, unit: '' },
         { key: 'tilt', label: 'Tilt', lvl: 2, min: 0, max: 35, hardMax: 40, step: 0.5, value: 0, unit: '°' }
       ],
+      // The phone is the board: its own slope sets Tilt while "Tilt the phone" is on. No hold: the block must be
+      // free to slip while the board is being tilted.
+      tilt: { key: 'tilt', from: 'flat', hint: 'The phone is the board: start with it lying flat, then lift one side.' },
       build: function (g) {
         o = V(); v = V();
         var wood = PW.mat(C.steel, { rough: 0.85 });
@@ -896,7 +899,8 @@
           'Tilt 0°, mass 4 kg, μ = 0.20. Raise Push from 0. Expected: the block holds until the push passes μ·m·g = 7.8 N. At 18 N it speeds up at (18 − 7.8)/4 ≈ 2.5 m/s², and the v–t line climbs with that slope.',
           'Push 0, μ = 0.30. Raise Tilt half a degree at a time. Then change the mass and try again. Expected: the block holds at 16.5° and starts to creep down at 17°, because tan 16.7° = 0.30. By 20° it slides freely. With another mass the angle is the same.',
           'Tilt 0°, μ = 0. Push for a moment, then set Push to 0. Expected: the block keeps its speed. The v–t line goes flat and the net force reads 0. That is Newton’s first law.',
-          'Tilt 20°, mass 4 kg, μ = 0.10, push 0. Then set the push anywhere from 10 N to 17 N. Expected: with no push the block slides back at g·(sin 20° − 0.10·cos 20°) ≈ 2.4 m/s². With a push from 10 N to 17 N a block at rest stays at rest, and the friction arrow flips direction near 13.4 N.'
+          'Tilt 20°, mass 4 kg, μ = 0.10, push 0. Then set the push anywhere from 10 N to 17 N. Expected: with no push the block slides back at g·(sin 20° − 0.10·cos 20°) ≈ 2.4 m/s². With a push from 10 N to 17 N a block at rest stays at rest, and the friction arrow flips direction near 13.4 N.',
+          'On a phone: Friction μ 0.60 first, Push 0, Tilt 0°. Lay a coin (not rubber) on the screen, rest one phone edge on a table, switch on Tilt the phone and lift the other edge slowly. When the coin slips, tap Pause: Tilt the phone switches off, Tilt keeps the angle. If nothing slips by 30°, try something smoother. Resume, then lower Friction μ until the block lets go. Expected: the last μ that held is your coin’s μ, within about 0.03: both hold while tan θ ≤ μ.'
         ],
         facts: [
           'Newton set out the three laws of motion in the Principia, published in 1687.',
@@ -916,6 +920,7 @@
   // ----------------------------------------------------------- 3. Gravity
   (function () {
     var SLOTS = 4;
+    var AIM = 4;              // where the grip sits on the line of aim, m from the pivot
     var PX = -5.5, PY = 0.14; // barrel pivot = launch point, m. PY equals the landing height (RB) so the level-ground formulas hold.
     var RB = 0.14;            // ball radius, m
     var KV = 0.15;            // arrow length per m/s
@@ -1170,6 +1175,13 @@
         { key: 'g', label: 'Gravity', lvl: 1, min: 1.6, max: 25, hardMin: 0.3, step: 0.1, value: 9.8, unit: 'm/s²' },
         { key: 'drag', label: 'Air drag k', plain: 'Air resistance', lvl: 2, min: 0, max: 0.5, step: 0.01, value: 0, unit: '1/m' }
       ],
+      // Hands on the scene. The grip sits out on the line of aim, AIM m from the pivot (at the muzzle, 1.1 m out,
+      // its arc is a third of a ring wide on a phone), with a thin line back to the pivot; each shot reads the
+      // angle as it leaves.
+      handles: [
+        { key: 'angle', stem: [PX, PY, 0], at: function (a) { return [PX + AIM * Math.cos(a * DEG), PY + AIM * Math.sin(a * DEG), 0]; } }
+      ],
+      tilt: { key: 'angle', from: 'edge', hint: 'The long edge of the phone is the barrel: raise one end to aim.' },
       build: function (g) {
         o = V(); v = V();
         var metal = PW.mat(C.steel, { rough: 0.45, metal: 0.5 });
@@ -1449,6 +1461,7 @@
     var dotX = new Float32Array(1), dotY = new Float32Array(1);
     // vbot: speed at the latest pass through the bottom, m/s (0 until the first pass). The quest reads it.
     var s = { th: 0, w: 0, L: 3.5, a0: 45, e0: 1, ke: 0, pe: 0, clock: 0, cross: -1, T: 0, tag: 1, vbot: 0 };
+    var side = -1;            // the side the bob is let go from: left, unless a hand has taken it to the right
     var heard = -1;           // for the sound: the pass through the bottom that has already ticked (a value of s.cross)
 
     // For the prediction's wrong models: the speed at the bottom with no drag, m/s, from the energy the bars are
@@ -1488,7 +1501,7 @@
 
     function reset(p) {
       if (p) { s.L = p.length; s.a0 = p.angle; }
-      s.th = -s.a0 * DEG;
+      s.th = side * s.a0 * DEG;
       s.w = 0;
       s.e0 = Math.max(1e-6, M * G * s.L * (1 - Math.cos(s.th)));
       s.clock = 0; s.cross = -1; s.T = 0; s.tag = 1; s.vbot = 0;
@@ -1702,6 +1715,14 @@
         place();
         tags();
         this.anchors = { bob: bob, heightBar: barP, beam: beam };   // voyage: what travels on
+        // Hands on the scene: the bob. The ring rides it as it swings; in the hand the bob waits under the finger,
+        // on either side of the pivot, and letting go is the release.
+        this.handles = [
+          { key: 'angle', hold: true, ride: bob,
+            at: function (a, p) { return [PIVX - p.length * Math.sin(a * DEG), PIVY - p.length * Math.cos(a * DEG), 0]; },
+            twin: function (a, p) { return [PIVX + p.length * Math.sin(a * DEG), PIVY - p.length * Math.cos(a * DEG), 0]; },
+            pick: function (k) { side = k ? 1 : -1; } }
+        ];
       },
       reset: reset,
       update: function (dt, p) {

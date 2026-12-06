@@ -849,6 +849,7 @@
         hArrow = PW.arrow(C.violet);
         g.add(hArrow);
         hLabel = tag(g, 'no field', MX - 0.4, MY - MK - 0.5, z, 0.24, css(C.violet));
+        this.handles = [ { key: 'scramble', 'in': board, at: function () { return [0, 0, 0.1]; } } ];   // tap the board
         this.anchors = { board: board, bulb: bulb, needle: needle };   // voyage: what travels on
         this.voyageStands = [ledge].concat(legs);
 
@@ -1574,6 +1575,8 @@
         ]
       },
       explore: { title: 'Squeezing a wave' },
+      // The k₀ marker over the spectrum slides along the k axis.
+      handles: [ { key: 'k0', at: function (k) { return [kToX(k), YB + BAR_H + 0.3, ZB]; } } ],
       build: function (g) {
         var i, x, dark = PW.mat(C.ink, { rough: 0.9 }), frameMat = PW.mat(C.slate, { rough: 0.7 });
         // Front bench: rail, end posts, the x axis and a metre scale.

@@ -188,6 +188,9 @@
   var labels = [];
   var LABEL_PX = 64;          // canvas pixels per text line
   var LABEL_BOX = 1.5;        // canvas height / text line height
+  var LABEL_PHONE = 1.4;      // how much taller a label is drawn in the phone layout (narrow()): from that far a 0.3 m label is 8 px high
+  var LABEL_PHONE_W = 1;      // and how much wider: not at all. Stations set labels side by side with a few pixels between them
+                              // (island 47's top row); any widening makes them run together. The text reads as a condensed face.
 
   PW.label = function (text, opts) {
     opts = opts || {};
@@ -219,7 +222,8 @@
       ctx.fillStyle = color;
       ctx.fillText(str, w / 2, hh / 2 + 2);
       tex.needsUpdate = true;
-      sprite.scale.set(h * LABEL_BOX * w / hh, h * LABEL_BOX, 1);
+      var k = h * LABEL_BOX, phone = narrow();
+      sprite.scale.set(k * w / hh * (phone ? LABEL_PHONE_W : 1), k * (phone ? LABEL_PHONE : 1), 1);
     }
     sprite.setText = function (str) {
       str = String(str);
@@ -634,7 +638,7 @@
     if (byHand) storeSet(SOUND_STORE, on ? '1' : '0');
     if (on && snd.ctx && snd.ctx.state === 'suspended' && snd.ctx.resume) { try { snd.ctx.resume(); } catch (e) { /* stays suspended */ } }
     list(ui.soundSw).forEach(function (b) { b.setAttribute('aria-pressed', (b.getAttribute('data-sound') === 'on') === on ? 'true' : 'false'); });
-    if (started) syncDesc();
+    if (started) { syncDesc(); syncHands(); }
   }
 
   // ---- stations on demand
@@ -2095,7 +2099,15 @@
   function nearestAngle(a, ref) { return a + TAU * Math.round((ref - a) / TAU); }
 
   var side = 0;
-  function narrow() { return window.innerWidth <= 640; }
+  // Phone layout: a narrow screen, or a phone on its side (short and wide: the card is then a column down the
+  // right edge). The same two questions as the media queries of index.html.
+  var MQ_SIDE = '(orientation: landscape) and (max-height: 500px) and (min-width: 480px) and (max-width: 960px)';
+  var mqSide = null;
+  function sideways() {
+    if (mqSide === null) { try { mqSide = window.matchMedia ? window.matchMedia(MQ_SIDE) : false; } catch (e) { mqSide = false; } }
+    return !!(mqSide && mqSide.matches);
+  }
+  function narrow() { return window.innerWidth <= 640 || sideways(); }
 
   // Overview: the distance and the aim from which the whole helix fits at the starting pitch, from the postcard
   // on the top island to the rock under the first one. The camera looks down from above the middle, and the
@@ -2131,7 +2143,16 @@
   function fitDist() {
     var aspect = (camera && camera.aspect) || 1;
     if (overview) return overviewFit(Math.tan((camera ? camera.fov : 50) * DEG / 2), aspect);
-    return clamp(15 * Math.max(1, 1.05 / aspect), 6, 40);
+    // A phone on its side: the card column covers the right of the view, so the island must fit in what is left.
+    // The bar takes a larger share of so short a view than of a wide screen's (about 8 % there): step back by the
+    // difference, so the top of the demo clears the bar and the near rim stays in view.
+    var back = 1;
+    if (sideways() && ui.card && ui.card.offsetWidth) {
+      var vw = window.innerWidth || 1, vh = window.innerHeight || 1;
+      aspect = Math.max(0.3, (vw - ui.card.offsetWidth) / vh);
+      if (ui.bar && ui.bar.offsetHeight) back = clamp(0.92 / (1 - ui.bar.offsetHeight / vh), 1, 1.3);
+    }
+    return clamp(15 * back * Math.max(1, 1.05 / aspect), 6, 40);
   }
 
   // "Reset view" shows once the visitor has turned or zoomed the camera, and puts it back where the island set it.
@@ -3089,13 +3110,15 @@
 
   function showHint() {
     if (!ui.hint || !renderer) return;      // without a 3D view the line carries the error
-    var on = overview || !hintDone;
-    if (on) ui.hint.textContent = hintText();
+    var ring = !overview && grips.hint ? grips.hint : '';       // a grip has just shown for the first time
+    var on = overview || !hintDone || !!ring;
+    if (on) ui.hint.textContent = ring || hintText();
     ui.hint.classList.toggle('gone', !on);
     // Under the bar; on a phone while visiting, just above the card, clear of the demo in the middle of the view.
+    // A phone on its side has the card beside the scene: the line then rests on the bottom edge.
     var low = narrow() && !overview && ui.card && ui.card.offsetHeight;
     ui.hint.style.top = low ? 'auto' : ((ui.bar && ui.bar.offsetHeight ? ui.bar.offsetHeight : 74) + 2) + 'px';
-    ui.hint.style.bottom = low ? (ui.card.offsetHeight + 10) + 'px' : 'auto';
+    ui.hint.style.bottom = low ? ((sideways() ? 0 : ui.card.offsetHeight) + 10) + 'px' : 'auto';
   }
 
   function endHint() {
@@ -3474,6 +3497,7 @@
       var id = 'ctl-' + def.n + '-' + c.key;
       var name = L === 'explore' && c.plain ? String(c.plain) : c.label;
       var row = el('div', 'ctl');
+      row.setAttribute('data-lvl', mc.lvl);     // the phone's hidden card keeps the level-1 rows (index.html)
       // Before the first touch, Explore draws the eye to the first thing to move or press: a slider or a button.
       if (L === 'explore' && !pulsed && !touched[def.n] && !reduce && c.type !== 'select' && c.type !== 'toggle') {
         row.classList.add('pulse');
@@ -3562,7 +3586,29 @@
           row.classList.toggle('outside', off);
           if (num) num.value = numText(v);
           if (note) note.hidden = !off;
+          less.disabled = v <= Number(c.min);
+          more.disabled = v >= Number(c.max);
         };
+        // One step down and one step up, beside the slider: a way to set a value without dragging (and finer than
+        // a thumb). A press moves the slider itself and tells it so, exactly as a hand on it would. The keyboard
+        // has the arrow keys on the slider, so the two buttons are not Tab stops.
+        var stepper = function (dir, sign) {
+          var b = el('button', 'step-btn', sign);
+          b.type = 'button';
+          b.tabIndex = -1;
+          b.setAttribute('aria-label', dir < 0 ? trf('{0}: one step down', name) : trf('{0}: one step up', name));
+          b.addEventListener('click', function () {
+            var before = input.value;
+            try { if (dir < 0) input.stepDown(); else input.stepUp(); } catch (e) { return; }
+            if (input.value !== before) input.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          return b;
+        };
+        var less = stepper(-1, '−'), more = stepper(1, '+');
+        var range = el('div', 'ctl-range');
+        range.appendChild(less);
+        range.appendChild(input);
+        range.appendChild(more);
         input.addEventListener('input', function () {
           var v = parseFloat(input.value);
           if (!isFinite(v)) return;
@@ -3584,12 +3630,13 @@
           });
         }
         row.appendChild(head);
-        row.appendChild(input);
+        row.appendChild(range);
         if (note) row.appendChild(note);
         show();
       }
       box.appendChild(row);
     });
+    syncHands();      // the Tilt and Sound rows live among the controls
   }
 
   // ---- maths
@@ -3948,6 +3995,12 @@
       ui.hide.textContent = c ? 'Show' : 'Hide';
       ui.hide.setAttribute('aria-label', c ? 'Show the card' : 'Hide the card');
       ui.hide.setAttribute('aria-expanded', c ? 'false' : 'true');
+    }
+    // Phone layout: the hidden card keeps the level-1 controls and the first readout row (the rules are in
+    // index.html, on .card.collapsed), so they must start in view; the prompt line rests on the card's new top.
+    if (narrow()) {
+      if (ui.scroll) ui.scroll.scrollTop = 0;
+      showHint();
     }
   }
 
@@ -4403,6 +4456,7 @@
     renderBet();
     renderTasks();
     renderWhy();
+    syncHands();        // Tilt waits for the bet, as the grips do
     // The bet comes first: the quest waits for it, unless the visitor has already started to play.
     ui.quest.hidden = !q || betWaiting(q);
     if (!q) return;
@@ -4456,6 +4510,18 @@
     // The buttons are gone: the quest takes the focus, so a keyboard visitor lands on what to do next.
     var first = ui.controls && ui.controls.querySelector('input, select, button');
     if (first) { try { first.focus({ preventScroll: true }); } catch (e) { first.focus(); } }
+    // Phone: the controls lie below the bet. With the bet placed, the card scrolls just far enough to show the
+    // first of them (and the "Tilt the phone" row under it); the Hide state is the visitor's own.
+    var sc = ui.scroll;
+    if (first && sc && narrow() && !ui.card.classList.contains('collapsed')) {
+      var row = first.closest ? first.closest('.ctl') : null, last = row;
+      var tr = $('tilt-row');
+      if (row && tr && (row.compareDocumentPosition(tr) & 4)) last = tr;
+      if (row) {
+        var box = sc.getBoundingClientRect(), r0 = row.getBoundingClientRect(), r1 = last.getBoundingClientRect();
+        if (r1.bottom > box.bottom - 8) sc.scrollTop += Math.min(r1.bottom - box.bottom + 8, r0.top - box.top - 8);
+      }
+    }
   }
 
   // The bet box under the question. Before the bet: the answers as buttons. After: the answer chosen, and once
@@ -5622,6 +5688,7 @@
             // The set-up asked about is applied, clamped as a link's values are, and its first number decides.
             now.note = '';
             now.guess = { v: v, then: ask };
+            tiltOff();      // a locked-in prediction is not for a moving hand to take back
             now.used.push(ask);
             now.thenI = (ask + 1) % then.length;
             applyAt(active, then[ask]);
@@ -5635,6 +5702,7 @@
           else {
             now.note = '';
             now.guess = { v: v };
+            tiltOff();
             now.armed = true;
             touched[active] = true;
             restart();
@@ -6262,7 +6330,7 @@
   function setOverview(on) {
     if (!renderer) return;          // no 3D view, nothing to look over
     on = !!on;
-    if (on) { soundQuiet(); stopReading(); syncDaily(); }
+    if (on) { soundQuiet(); stopReading(); syncDaily(); tiltOff(); gripEnd(false); }
     if (on && voyage.on) setVoyage(false, true);  // the overview shows the helix: the voyage waits until it closes
     var turned = on !== overview;
     if (on && !overview && built[active]) {
@@ -6390,6 +6458,7 @@
       setPaused(false);
     }
     if (changed) endSweep(false);
+    if (changed) { tiltOff(); tilt.state = ''; gripEnd(false); gripHintEnd(); }
     if (changed && snd.live) soundQuiet();
     if (changed) stopReading();
     active = n;
@@ -6582,6 +6651,7 @@
     function readNow() { var rows = list(safe(def, 'readout', [q])); return Array.isArray(rows[row.i]) ? leadNum(rows[row.i][1]) : null; }
     function moved(a, b) { return a !== b && (a === null || b === null || Math.abs(a - b) > 0.01 * Math.max(Math.abs(a), Math.abs(b))); }
     sweep.drift = 0;
+    tiltOff(); gripEnd(false);
     sweep.busy = true; sweep.show = false; sweep.pts = null; sweep.done = 0; sweep.n = n;
     sweep.xl = String(c.label) + (c.unit ? ' (' + c.unit + ')' : '');
     sweep.yl = String(row.label);
@@ -6948,6 +7018,14 @@
       var b = $('cam-' + k), m = CAM_MOVES[k];
       if (b) b.addEventListener('click', function () { nudgeView(m[0], m[1], m[2]); });
     });
+    // Phone layout: the six buttons are folded behind one, so they do not lie over the demo (index.html shows
+    // #cam-fold only there). Opening it puts the focus on the first of them.
+    var fold = $('cam-fold'), camBox = $('cam');
+    if (fold && camBox) fold.addEventListener('click', function () {
+      var on = !camBox.classList.contains('open');
+      camBox.classList.toggle('open', on);
+      fold.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
     ui.met = $('card-met');
     ui.metBody = $('card-met-body');
     ui.open = $('card-open');
@@ -7098,7 +7176,7 @@
     document.addEventListener('pointerdown', function (e) {
       if (menuOpen && ui.barBtns && !ui.barBtns.contains(e.target) && e.target !== ui.menu) setMenu(false);
     });
-    if (ui.pause) ui.pause.addEventListener('click', function () { setPaused(!paused); });
+    if (ui.pause) ui.pause.addEventListener('click', function () { setPaused(!paused); if (paused) tiltOff(); });
     if (ui.stepBtn) ui.stepBtn.addEventListener('click', function () { stepStation(1); });
     if (ui.tourMenu) ui.tourMenu.addEventListener('click', function () { setTour(!tourOn); });
 
@@ -7238,7 +7316,7 @@
       else if (k === 'PageUp') { goTo(partStart(-1)); e.preventDefault(); }
       else if (k === 'PageDown') { goTo(partStart(1)); e.preventDefault(); }
       else if (k === 'r' || k === 'R') restart();
-      else if (k === 'p' || k === 'P') { if (defs[active] && !overview) setPaused(!paused); }
+      else if (k === 'p' || k === 'P') { if (defs[active] && !overview) { setPaused(!paused); if (paused) tiltOff(); } }
       else if (k === 'o' || k === 'O') setOverview(!overview);
       else if (k === 'm' || k === 'M') setMap(!mapOpen);
       else if (k === 'g' || k === 'G') setGraphOpen(!graphOpen());
@@ -7355,6 +7433,546 @@
     }, { passive: false });
   }
 
+  // ---------------------------------------------------- hands on the scene
+  //
+  // A control stays the one source of truth. Three more ways to move it, all through the card's own input, so the
+  // thumb, the text, the tasks, the quest and the link follow as they do for a hand on the slider:
+  //   PW.drive(key, value)   sets a control of the visited island;
+  //   def.handles            a grip: a white ring over the thing itself in the scene, dragged or tapped;
+  //   def.tilt               on a phone, the slope of the device sets one slider while "Tilt the phone" is on.
+  // A control whose input is not in the card (lens level, mode) cannot be driven: no input, no hand.
+
+  var TILT = true;            // false: no "Tilt the phone" button anywhere
+  var TILT_TAU = 0.2;         // s: time constant of the low-pass on the accelerometer
+  var TILT_BAND = 0.75;       // the control moves only when the reading is more than this many steps from it
+  var TILT_TAKE = 3;          // control units: the phone takes hold of the slider from this near its value
+  var TILT_G = 1;             // m/s²: a sample whose size is farther than this from 9.81 is a moving hand, not a slope
+  var GRIP_PX = 44;           // ring size, px
+  var GRIP_MIN = 80;          // a drag whose path is shorter than this on screen gets no ring
+  var GRIP_STEP = 1.5;        // nor one whose path gives a step of the slider fewer px than this
+  var GRIP_OFF = 60;          // a finger farther than this from the path leaves the value where it is
+  var GRIP_APART = 56;        // two rings nearer than this: only the tap ring shows (or the first)
+
+  function ctlOf(def, key) {
+    var cs = def ? list(def.controls) : [];
+    for (var i = 0; i < cs.length; i++) if (cs[i] && cs[i].key === key) return cs[i];
+    return null;
+  }
+  function ctlIsSlider(c) { return !!c && c.type !== 'toggle' && c.type !== 'select' && c.type !== 'button'; }
+  function ctlInput(key) { return document.getElementById('ctl-' + active + '-' + key); }
+  function ctlName(c) { return effLens() === 'explore' && c.plain ? String(c.plain) : String(c.label); }
+
+  // No hand may move a control while the engine itself is at them: a sweep, the self-test, the overview, a voyage
+  // transition.
+  function driveOk() { return started && !testing && !overview && !sweep.busy && !voyage.tr && !!defs[active] && !!built[active]; }
+
+  // In Explore the bet (or the question that came back) is answered before anything in the scene can be moved.
+  function handsOpen() {
+    if (effLens() !== 'explore') return true;
+    if (ask) return false;
+    var q = questOf(active);
+    return !(q && betWaiting(q));
+  }
+
+  // Sets a control of the visited island as a hand on the card does: the input is found again on every call (a
+  // mode select rebuilds the controls), takes the value (stepped and clamped by the input itself) and fires its
+  // own event; a button is clicked. False when nothing was done.
+  function drive(key, value) {
+    if (!driveOk()) return false;
+    var c = ctlOf(defs[active], String(key)), inp = c ? ctlInput(c.key) : null;
+    if (!inp || inp.disabled) return false;
+    if (c.type === 'button') { inp.click(); return true; }
+    if (c.type === 'toggle') {
+      if (inp.checked !== !!value) { inp.checked = !!value; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+      return true;
+    }
+    if (c.type === 'select') {
+      var was = inp.selectedIndex;
+      inp.value = String(value);
+      if (inp.selectedIndex < 0) { inp.selectedIndex = was; return false; }
+      if (inp.selectedIndex !== was) inp.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+    var v = Number(value);
+    if (!isFinite(v)) return false;
+    var old = inp.value;
+    inp.value = v;
+    // A value that lands on the step the control already holds changes nothing, as a finger that has not moved.
+    if (inp.value !== old || Number(inp.value) !== params[active][c.key]) inp.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+  PW.drive = function (key, value) { return drive(key, value); };
+
+  // ---- tilt: the phone's own slope sets one slider
+  // def.tilt = { key, from: 'flat' | 'edge', hint }. 'flat': the angle of the screen to the horizontal (the phone is
+  // the board). 'edge': how far the long edge points above the horizontal (the phone is the barrel). Both are read
+  // from gravity alone (devicemotion.accelerationIncludingGravity, low-passed), absolute and unsigned: no
+  // calibration, no gyroscope, no sign that differs between phones. The axes of that reading belong to the device,
+  // not to the page, so a page that turns to landscape changes nothing.
+  // state: '' off, 'asking' waiting for leave or for the first reading, 'on', 'refused', 'silent'.
+  var tilt = { on: false, state: '', n: 0, run: 0, timer: 0, f: null, at: 0, armed: false, side: 0, lock: null, deg: NaN, shown: NaN, raw: null };
+
+  function tiltDef(def) {
+    var t = def && def.tilt;
+    return TILT && t && ctlIsSlider(ctlOf(def, t.key)) && (t.from === 'flat' || t.from === 'edge') ? t : null;
+  }
+  function tiltCan() {
+    var t = tiltDef(defs[active]);
+    return !!t && coarse && !!window.DeviceMotionEvent && !overview && !testing && !!ctlInput(t.key) && handsOpen();
+  }
+  // The device axis along the long edge: y on a phone (upright is its natural way), x on a device made to lie wide.
+  function tiltLong() {
+    try {
+      var so = window.screen && window.screen.orientation;
+      if (so && typeof so.type === 'string' && typeof so.angle === 'number') {
+        var wide = so.type.indexOf('landscape') === 0, turned = Math.round(so.angle / 90) % 2 !== 0;
+        return wide !== turned ? 0 : 1;
+      }
+    } catch (e) { /* no orientation to read: a phone */ }
+    return 1;
+  }
+  function tiltBack() { if (tilt.on || tilt.state === 'asking') tiltOff(); }
+  function tiltOff() {
+    var was = tilt.on || tilt.state === 'asking';
+    tilt.run++;
+    clearTimeout(tilt.timer);
+    window.removeEventListener('devicemotion', tiltMotion);
+    tilt.on = false; tilt.f = null; tilt.armed = false; tilt.side = 0; tilt.deg = NaN; tilt.shown = NaN; tilt.raw = null;
+    if (tilt.state === 'asking' || tilt.state === 'on') tilt.state = '';
+    if (tilt.lock) { try { tilt.lock.release(); } catch (e) { /* already released */ } tilt.lock = null; }
+    if (was) syncHands();
+  }
+  // The tap on the button. On iPhone the leave must be asked for inside this very call; a refusal lasts until the
+  // browser is restarted. Then one second for a reading with numbers in it: a frame that blocks the sensor, or a
+  // device without one, sends none.
+  function tiltTap() {
+    if (tilt.on || tilt.state === 'asking') { tiltOff(); return; }
+    if (!tiltCan()) return;
+    var DM = window.DeviceMotionEvent, run = ++tilt.run, asked = null;
+    tilt.state = 'asking'; tilt.n = active;
+    function no() { if (run !== tilt.run) return; tiltOff(); tilt.state = 'refused'; syncHands(); }
+    function go() {
+      if (run !== tilt.run) return;
+      tilt.f = null; tilt.armed = false; tilt.side = 0;
+      window.addEventListener('devicemotion', tiltMotion);
+      tilt.timer = setTimeout(function () {
+        if (run !== tilt.run || tilt.on) return;
+        tiltOff(); tilt.state = 'silent'; syncHands();
+      }, 1000);
+    }
+    if (typeof DM.requestPermission === 'function') {
+      try { asked = DM.requestPermission(); } catch (e) { no(); return; }
+    }
+    // The screen stays awake while the phone is the control: nobody touches it then.
+    try {
+      if (navigator.wakeLock && navigator.wakeLock.request) {
+        navigator.wakeLock.request('screen').then(function (s) {
+          if (run === tilt.run) tilt.lock = s; else { try { s.release(); } catch (e) { /* gone */ } }
+        }, function () { /* no lock: the screen may dim */ });
+      }
+    } catch (e) { /* no lock */ }
+    if (asked && typeof asked.then === 'function') asked.then(function (r) { if (r === 'granted') go(); else no(); }, no);
+    else go();
+    syncHands();
+  }
+  function tiltMotion(e) {
+    var a = e && e.accelerationIncludingGravity;
+    if (!a || !fin(a.x) || !fin(a.y) || !fin(a.z)) return;
+    // A hand that moves the phone adds its own acceleration to gravity: such a sample says nothing of the slope,
+    // and the control keeps its last value. (Free fall and a dead sensor fall under the same rule.)
+    var still = Math.abs(Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z) - 9.81) <= TILT_G;
+    // Where the phone also reports its own acceleration without gravity, that says it outright.
+    var own = e.acceleration;
+    if (still && own && fin(own.x) && fin(own.y) && fin(own.z) && Math.sqrt(own.x * own.x + own.y * own.y + own.z * own.z) > TILT_G) still = false;
+    tilt.raw = still ? [a.x, a.y, a.z] : null;
+    var now = clockNow(), f = tilt.f;
+    if (!still) { /* keep the last reading */ }
+    else if (!f) tilt.f = [a.x, a.y, a.z];
+    else {
+      var k = 1 - Math.exp(-clamp((now - tilt.at) / 1000, 0.001, 0.25) / TILT_TAU);
+      f[0] += (a.x - f[0]) * k; f[1] += (a.y - f[1]) * k; f[2] += (a.z - f[2]) * k;
+    }
+    tilt.at = now;
+    if (!tilt.on) {
+      if (tilt.state !== 'asking') return;
+      clearTimeout(tilt.timer);
+      tilt.on = true; tilt.state = 'on';
+      syncHands();
+    }
+    tiltFollow();
+  }
+  function tiltDeg(t, f) {
+    var m = Math.sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]) || 1;
+    return (t.from === 'flat' ? Math.acos(clamp(Math.abs(f[2]) / m, 0, 1)) : Math.asin(clamp(Math.abs(f[tiltLong()]) / m, 0, 1))) / DEG;
+  }
+  // Soft take-over: the control starts to follow only once the reading has come within TILT_TAKE of the value it
+  // holds (or passed through it), so switching Tilt on changes nothing by itself; until then the row says where
+  // the phone is. Then a dead band: a hand at rest must leave the control at rest.
+  function tiltFollow() {
+    var def = defs[active], t = tiltDef(def), f = tilt.f;
+    if (!tilt.on || !f) return;
+    var c = t ? ctlOf(def, t.key) : null;
+    if (!c || tilt.n !== active || !ctlInput(c.key)) { tiltOff(); return; }
+    var deg = tiltDeg(t, f);
+    tilt.deg = deg;
+    if (!tilt.armed && Math.round(deg) !== tilt.shown) syncHands();
+    var step = Number(c.step === undefined ? 1 : c.step) || 1, lo = Number(c.min), hi = Number(c.max);
+    var v = Number(params[active][c.key]), d = clamp(deg, lo, hi) - v, band = TILT_BAND * step;
+    if (!tilt.armed) {
+      // The hold is taken on the smoothed reading or on the sample itself: a hand that only touches the value
+      // and turns back has still shown it.
+      var side = d > 0 ? 1 : -1, take = Math.max(band, TILT_TAKE);
+      var near = Math.abs(d) <= take || (!!tilt.raw && Math.abs(clamp(tiltDeg(t, tilt.raw), lo, hi) - v) <= take);
+      if (near || (tilt.side && side !== tilt.side)) { tilt.armed = true; syncHands(); }
+      else { tilt.side = side; return; }
+    }
+    if (Math.abs(d) > band) drive(c.key, v + d);
+  }
+
+  // ---- the rows the card gets for the hands: "Tilt the phone" under the slider it drives, "Sound" under the controls
+  var TILT_ASK = 'Tilt the phone to set this. The slider does the same.';
+  function framed() { try { return window.self !== window.top; } catch (e) { return true; } }
+  function handRow(id, btnId, text, tap) {
+    var row = el('div', 'ctl ctl-hand');
+    row.setAttribute('data-lvl', '1');   // stays in the hidden card on a phone, with the level-1 controls
+    row.id = id;
+    var b = el('button', 'btn small', text);
+    b.type = 'button';
+    b.id = btnId;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', tap);
+    var note = el('p', 'xnote');
+    note.id = id + '-note';
+    note.setAttribute('role', 'status');
+    b.setAttribute('aria-describedby', note.id);
+    row.appendChild(b);
+    row.appendChild(note);
+    return row;
+  }
+  function handNote(row, key, parts) {
+    var note = row.lastChild;
+    if (note.getAttribute('data-key') === key) return;
+    note.setAttribute('data-key', key);
+    note.textContent = '';
+    parts.forEach(function (s, i) {
+      if (i) note.appendChild(document.createTextNode(' '));
+      note.appendChild(typeof s === 'string' ? el('span', '', s) : s);
+    });
+  }
+  function syncHands() {
+    var box = ui.controls, def = defs[active];
+    if (!box || !started) return;
+    var t = tiltCan() ? tiltDef(def) : null;
+    if (!t && (tilt.on || tilt.state === 'asking')) { tiltOff(); return; }       // tiltOff comes back here
+    var row = $('tilt-row'), inp = t ? ctlInput(t.key) : null, home = inp && inp.closest ? inp.closest('.ctl') : null;
+    if (row && (!home || row.previousSibling !== home)) { row.parentNode.removeChild(row); row = null; }
+    if (home && !row) {
+      row = handRow('tilt-row', 'btn-tilt', 'Tilt the phone', tiltTap);
+      home.parentNode.insertBefore(row, home.nextSibling);
+    }
+    // A hand on the slider itself, or on its steppers, takes the control back from the phone.
+    if (home && !home._tiltBack) {
+      home._tiltBack = true;
+      home.addEventListener('pointerdown', tiltBack, true);
+      home.addEventListener('click', tiltBack, true);
+      home.addEventListener('keydown', function (e) { if (e.key && e.key !== 'Tab' && e.key !== 'Shift') tiltBack(); }, true);
+    }
+    if (row) {
+      row.firstChild.setAttribute('aria-pressed', tilt.on || tilt.state === 'asking' ? 'true' : 'false');
+      var st = tilt.n === active ? tilt.state : '';
+      // While the phone has not taken hold the line follows its angle; a screen reader is told the state once, by
+      // the button's description, not at every degree.
+      var wait = st === 'on' && !tilt.armed && fin(tilt.deg);
+      if (wait) row.lastChild.setAttribute('aria-live', 'off'); else row.lastChild.removeAttribute('aria-live');
+      if (wait) {
+        tilt.shown = Math.round(tilt.deg);
+        handNote(row, 'wait' + tilt.shown, [String(t.hint || ''), trf('Phone at {0}°. Bring it to the slider’s value to take hold.', tilt.shown)]);
+      }
+      else if (st === 'on') handNote(row, 'on', [String(t.hint || '')]);
+      else if (st === 'refused') handNote(row, st, ['Tilt is blocked for this page. Close and reopen the browser to be asked again. The slider does the same.']);
+      else if (st === 'silent') {
+        var parts = ['No motion sensor reaches this page.'];
+        if (framed() && /^https?:/.test(String(window.location.href))) {
+          var own = el('a', '', 'Open this page in its own tab');
+          own.href = window.location.href;
+          own.target = '_blank';
+          own.rel = 'noopener';
+          parts.push(own);
+        }
+        handNote(row, st, parts);
+      }
+      else handNote(row, 'ask', [TILT_ASK]);
+    }
+    // Sound: the same switch as the map drawer's, on the card of an island that has something to hear.
+    var has = !!def && typeof def.sound === 'function', srow = $('sound-row');
+    if (srow && (!has || !box.contains(srow) || srow !== box.lastChild)) { srow.parentNode.removeChild(srow); srow = null; }
+    if (has && !srow && box.firstChild) {
+      srow = handRow('sound-row', 'btn-card-sound', 'Sound', function () { setSound(!snd.on, true); });
+      box.appendChild(srow);
+    }
+    if (srow) {
+      srow.firstChild.setAttribute('aria-pressed', snd.on ? 'true' : 'false');
+      handNote(srow, snd.on && def.soundNote ? 'on' : 'off', snd.on && def.soundNote ? [String(def.soundNote)] : []);
+    }
+  }
+
+  // ---- grips: a ring over the thing itself
+  // def.handles = [{ key, at: function (v, p) { return [x, y, z]; }, in: Object3D, hold: true, ride: Object3D,
+  //                  twin: function (v, p) { ... }, pick: function (k) { ... }, stem: [x, y, z] }], two at most.
+  // The ring is a DOM element over the canvas, placed each frame where at(the control's value) projects (or on the
+  // object named by `ride`, until it is dragged). A drag drives the control to the value whose point is nearest
+  // the finger: the engine walks the control's range, no plane and no inverse function. A handle on a button key
+  // is pressed by a tap. The ring holds the pointer capture, so the canvas never sees the gesture and the camera
+  // stays put.
+  //   hold   the run waits at its start while the ring is dragged, and letting go is the release;
+  //   ride   the thing the idle ring follows (it moves by the physics); the drag then brings it to the finger;
+  //   twin   a second place for the same value (the bob on the other side of its swing); pick(0 | 1) tells the
+  //          station which of the two the hand has chosen, before the reset;
+  //   stem   a fixed point (the pivot) a thin line is drawn from, for a ring that sits out on an aim line.
+  var grips = { box: null, els: [], drag: null, hold: false, hinted: {}, hints: [], hint: '', hintT: 0, clock: 0, err: {}, vals: {} };
+  var gripV = null, gripPt = { x: 0, y: 0 };
+
+  function handlesOf(def) {
+    return list(def && def.handles).filter(function (h) { return h && typeof h.at === 'function' && !!ctlOf(def, h.key); }).slice(0, 2);
+  }
+  function gripsOn() { return driveOk() && !fly && !welcome.open && !mapOpen && handsOpen() && !!islands[active]; }
+
+  // A point of the handle's own frame, as a place on screen in gripPt (CSS px). False when it has none.
+  function gripProject(h, a) {
+    if (!a || !fin(a[0]) || !fin(a[1]) || !fin(a[2])) return false;
+    var frame = h['in'] && h['in'].isObject3D ? h['in'] : islands[active].group;
+    if (!gripV) gripV = new THREE.Vector3();
+    gripV.set(a[0], a[1], a[2]);
+    frame.localToWorld(gripV);
+    return gripScreen();
+  }
+  // Where the handle sits on screen if its control had value v (its twin place when k is 1).
+  function gripPoint(h, v, k) {
+    var a = null;
+    try { a = (k && typeof h.twin === 'function' ? h.twin : h.at)(v, params[active]); }
+    catch (e) {
+      if (!grips.err[active]) { grips.err[active] = true; console.error('[Science Trail] station ' + active + ' failed in a handle', e); }
+    }
+    return gripProject(h, a);
+  }
+  // The world point in gripV, as a place on screen in gripPt.
+  function gripScreen() {
+    gripV.project(camera);
+    if (!(gripV.z > -1 && gripV.z < 1) || !fin(gripV.x) || !fin(gripV.y)) return false;
+    gripPt.x = (gripV.x + 1) / 2 * (canvas.clientWidth || window.innerWidth);
+    gripPt.y = (1 - gripV.y) / 2 * (canvas.clientHeight || window.innerHeight);
+    return true;
+  }
+  // Where the ring sits now. A handle may name the object it rides while nobody drags it (the swinging bob): the
+  // ring then follows the thing itself.
+  function gripNow(h, v, d) {
+    if ((d && d.went) || !(h.ride && h.ride.isObject3D)) return gripPoint(h, v, d ? d.k : 0);
+    if (!gripV) gripV = new THREE.Vector3();
+    h.ride.getWorldPosition(gripV);
+    return gripScreen();
+  }
+  // The values a drag chooses among: every step of the slider, or 200 across its range.
+  function gripValues(c) {
+    var key = active + ':' + c.key, got = grips.vals[key];
+    if (got) return got;
+    var lo = Number(c.min), hi = Number(c.max), step = Number(c.step === undefined ? 1 : c.step) || 1;
+    var n = Math.round((hi - lo) / step), i;
+    got = [];
+    if (n >= 1 && n <= 200) for (i = 0; i <= n; i++) got.push(i === n ? hi : lo + i * step);
+    else for (i = 0; i <= 200; i++) got.push(lo + (hi - lo) * i / 200);
+    grips.vals[key] = got;
+    return got;
+  }
+  function gripSteps(c) {
+    var step = Number(c.step === undefined ? 1 : c.step) || 1;
+    return Math.max(1, Math.round((Number(c.max) - Number(c.min)) / step));
+  }
+  // How far the handle travels on screen over the control's range: the length of its path, px.
+  function gripSpan(h, c) {
+    var vs = gripValues(c), k = Math.max(1, Math.floor(vs.length / 40)), len = 0, px = 0, py = 0, has = false;
+    for (var i = 0; i < vs.length; i = (i < vs.length - 1 && i + k > vs.length - 1) ? vs.length - 1 : i + k) {
+      if (!gripPoint(h, vs[i], 0)) { has = false; continue; }
+      if (has) len += Math.hypot(gripPt.x - px, gripPt.y - py);
+      px = gripPt.x; py = gripPt.y; has = true;
+    }
+    return len;
+  }
+  // Nothing of the page lies over this point of the canvas (the card, the bar, the graph, a camera button).
+  function gripFree(x, y, me) {
+    var top = document.elementFromPoint(x, y);
+    return !top || top === canvas || top === me || top === grips.box || (top.parentNode === grips.box);
+  }
+  function gripHintNext() {
+    clearTimeout(grips.hintT);
+    grips.hint = grips.hints.shift() || '';
+    if (grips.hint) grips.hintT = setTimeout(gripHintNext, 5000);
+    showHint();
+  }
+  function gripHintEnd() {
+    if (!grips.hint && !grips.hints.length) return;
+    grips.hints = [];
+    gripHintNext();
+  }
+  // While a handle with `hold` is dragged the run waits at its start: the station is reset for the value under
+  // the finger and does not step.
+  function gripHoldReset() {
+    var def = defs[active];
+    tActive = 0; fixAcc = 0;
+    rng.state = rng.seed | 0;
+    if (def && built[active]) safe(def, 'reset', [params[active]]);
+    readoutClock = 1; graph.clock = 1;
+  }
+  function gripEnd(tap) {
+    var d = grips.drag;
+    if (!d) return;
+    grips.drag = null;
+    grips.hold = false;
+    settle.held = false;
+    var g = grips.els[d.i];
+    try { g.el.releasePointerCapture(d.id); } catch (e) { /* the pointer has gone */ }
+    g.el.classList.remove('held');
+    grips.box.classList.remove('dragging');
+    if (d.n !== active) return;
+    if (d.btn) { if (tap && d.moved <= d.slip) drive(d.c.key); return; }
+    if (d.hold && d.went) {
+      // Letting go is the release: one fresh run from the value the hand left. A run that was waiting (paused by
+      // hand, or held for a prediction) goes on waiting. A press that never moved has changed nothing.
+      var was = paused;
+      restart();
+      if (was && !paused) { setPaused(true); renderReadout(); drawTools(); drawGraph(); }
+    }
+  }
+  function gripMove(e) {
+    var d = grips.drag;
+    if (!d || e.pointerId !== d.id) return;
+    e.preventDefault();
+    d.moved = Math.max(d.moved, Math.hypot(e.clientX - d.x0, e.clientY - d.y0));
+    if (d.btn || d.moved < 4 || d.n !== active || !gripsOn()) return;
+    var two = typeof d.h.twin === 'function';
+    var vs = gripValues(d.c), x = e.clientX + d.dx, y = e.clientY + d.dy, best = NaN, bk = 0, bd = Infinity;
+    for (var k = 0; k < (two ? 2 : 1); k++) {
+      for (var i = 0; i < vs.length; i++) {
+        if (!gripPoint(d.h, vs[i], k)) continue;
+        var dd = (gripPt.x - x) * (gripPt.x - x) + (gripPt.y - y) * (gripPt.y - y);
+        if (dd < bd) { bd = dd; best = vs[i]; bk = k; }
+      }
+    }
+    // A finger that has strayed far from the path chooses nothing: on a curved path its nearest point may lie at
+    // the other end.
+    if (!isFinite(best) || bd > GRIP_OFF * GRIP_OFF) return;
+    var first = !d.went, before = params[active][d.c.key], side = bk !== d.k;
+    d.went = true;
+    d.k = bk;
+    if ((first || side) && typeof d.h.pick === 'function') { try { d.h.pick(bk); } catch (err) { /* the station's own affair */ } }
+    if (first && d.hold) grips.hold = true;       // the hold starts with the drag, not with the press
+    drive(d.c.key, best);
+    if (d.hold && (first || side || params[active][d.c.key] !== before)) gripHoldReset();
+  }
+  function gripMake(i) {
+    var g = { el: el('div', 'grip'), stem: el('div', 'grip-stem'), h: null, key: '', x: 0, y: 0, span: 0, per: 0, free: true, shown: false, tap: false, stemOn: false };
+    g.el.hidden = true;
+    g.stem.hidden = true;
+    g.el.addEventListener('pointerdown', function (e) {
+      if (grips.drag || !g.h || !g.shown || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      var c = ctlOf(defs[active], g.h.key);
+      if (!c || !gripsOn()) return;
+      e.preventDefault();
+      try { g.el.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
+      // A ring that rides its object is under the finger already: the drag takes the value nearest the finger
+      // itself, so the object comes to the hand. A ring at rest keeps the few px between its centre and the finger.
+      var ride = !!(g.h.ride && g.h.ride.isObject3D);
+      grips.drag = { i: i, id: e.pointerId, h: g.h, c: c, n: active, x0: e.clientX, y0: e.clientY,
+        dx: ride ? 0 : g.x - e.clientX, dy: ride ? 0 : g.y - e.clientY, k: g.k || 0, went: false,
+        moved: 0, slip: e.pointerType === 'mouse' ? 10 : 16, btn: c.type === 'button', hold: !!g.h.hold && ctlIsSlider(c) };
+      settle.held = true;
+      g.el.classList.add('held');
+      grips.box.classList.add('dragging');      // the layer now swallows any other finger: one hand on one thing
+      if (grips.hint) gripHintNext();           // this ring is understood; another ring's line may follow
+      endHint();
+    });
+    g.el.addEventListener('pointermove', gripMove);
+    g.el.addEventListener('pointerup', function (e) { if (grips.drag && e.pointerId === grips.drag.id) gripEnd(true); });
+    g.el.addEventListener('pointercancel', function (e) { if (grips.drag && e.pointerId === grips.drag.id) gripEnd(false); });
+    g.el.addEventListener('lostpointercapture', function (e) { if (grips.drag && e.pointerId === grips.drag.id) gripEnd(false); });
+    g.el.addEventListener('mousedown', function (e) { e.preventDefault(); });      // no focus change, no text selection
+    g.el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    grips.box.appendChild(g.stem);
+    grips.box.appendChild(g.el);
+    return g;
+  }
+  // Once a frame, after the picture is drawn (the matrices are then the ones on screen): which rings show, and where.
+  function tickGrips(real) {
+    if (!grips.box || !camera) return;
+    var def = defs[active], on = gripsOn(), hs = on ? handlesOf(def) : [], d = grips.drag;
+    if (d && (!on || d.n !== active)) { gripEnd(false); d = null; }
+    if (d) settle.held = true;
+    grips.clock += real;
+    var slow = grips.clock >= 0.2, i, g;
+    if (slow) grips.clock = 0;
+    var want = [false, false];
+    for (i = 0; i < 2; i++) {
+      var h = hs[i], show = false;
+      g = grips.els[i];
+      if (!h && !g) continue;
+      if (!g) g = grips.els[i] = gripMake(i);
+      var c = h ? ctlOf(def, h.key) : null, inp = c ? ctlInput(c.key) : null, key = h ? active + ':' + h.key : '';
+      var held = !!d && d.i === i;
+      if (g.key !== key) { g.key = key; g.k = 0; g.ok = false; g.tap = !!c && c.type === 'button'; g.el.classList.toggle('tap', g.tap); }
+      if (held) g.k = d.k;
+      if (h && inp && !inp.disabled && (ctlIsSlider(c) || g.tap) && gripNow(h, Number(params[active][c.key]) || 0, held ? d : null)) {
+        var x = gripPt.x, y = gripPt.y;
+        if (slow || g.fresh !== key) {
+          g.fresh = key;
+          g.span = g.tap ? 0 : gripSpan(h, c);
+          g.per = g.tap ? 0 : g.span / gripSteps(c);
+          g.free = held || gripFree(x, y, g.el);
+          // A ring that shows stays until the path is clearly too short or too fine: it must not blink as the camera turns.
+          var lax = g.ok ? 0.72 : 1;
+          g.ok = g.tap || (g.span >= GRIP_MIN * lax && g.per >= GRIP_STEP * lax);
+        }
+        show = held || (g.ok && g.free && x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight);
+        g.x = x; g.y = y;
+      }
+      g.h = h || null;
+      want[i] = show;
+    }
+    // Two rings that would touch: the tap ring alone (a drag started stays in the hand).
+    var g0 = grips.els[0], g1 = grips.els[1];
+    if (want[0] && want[1] && Math.hypot(g0.x - g1.x, g0.y - g1.y) < GRIP_APART) {
+      var lose = (d && d.i === 0) ? 1 : (d && d.i === 1) ? 0 : (g0.tap && !g1.tap) ? 1 : (g1.tap && !g0.tap) ? 0 : 1;
+      want[lose] = false;
+    }
+    for (i = 0; i < 2; i++) {
+      g = grips.els[i];
+      if (!g) continue;
+      var sh = want[i], stemOn = false;
+      if (sh) {
+        g.el.style.transform = 'translate(' + (g.x - GRIP_PX / 2).toFixed(1) + 'px,' + (g.y - GRIP_PX / 2).toFixed(1) + 'px)';
+        // The thin line from the pivot to a ring out on the aim line.
+        if (g.h && g.h.stem && gripProject(g.h, g.h.stem)) {
+          var sx = gripPt.x, sy = gripPt.y, far = Math.hypot(g.x - sx, g.y - sy) - GRIP_PX / 2;
+          if (far > 4) {
+            stemOn = true;
+            g.stem.style.width = far.toFixed(1) + 'px';
+            g.stem.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px) rotate(' + Math.atan2(g.y - sy, g.x - sx).toFixed(4) + 'rad)';
+          }
+        }
+      }
+      if (stemOn !== g.stemOn) { g.stemOn = stemOn; g.stem.hidden = !stemOn; }
+      if (sh !== g.shown) {
+        g.shown = sh;
+        g.el.hidden = !sh;
+        // The first time a ring shows on an island, the prompt line says what it is, with the control's own name.
+        if (sh && !grips.hinted[g.key]) {
+          var cc = ctlOf(def, g.h.key);
+          grips.hinted[g.key] = true;
+          grips.hints.push(g.tap ? trf('Tap the ring: {0}', ctlName(cc)) : trf('Drag the ring: {0}', ctlName(cc)));
+          if (!grips.hint) gripHintNext();
+        }
+      }
+    }
+  }
+
   // -------------------------------------------------------------------- loop
 
   var last = 0;
@@ -7429,7 +8047,11 @@
     renderStrip();
     showActiveDot();   // the strip's width changed, so the active step may have left its view
     showHint();        // the bar may have changed height
-    if (narrow() !== wasNarrow) { wasNarrow = narrow(); applyVisibility(); }    // a phone hides the neighbours' signs
+    if (narrow() !== wasNarrow) {
+      wasNarrow = narrow();
+      applyVisibility();                                  // a phone hides the neighbours' signs
+      labels.forEach(function (s) { s._redraw(); });      // and draws the scene labels larger
+    }
   }
 
   var wasNarrow = false;
@@ -7453,8 +8075,9 @@
     // The demo runs only while it is being visited: in the overview its postcard stands in for it.
     var def = defs[active];
     if (def && built[active] && !testing && !overview) {
-      if (paused || sweep.busy) {
-        // Paused: no update, so the demo keeps its state. The readout and the graph still follow the controls.
+      if (paused || sweep.busy || grips.hold) {
+        // Paused, or a grip holds the run at its start: no update, so the demo keeps its state. The readout and
+        // the graph still follow the controls.
         readoutClock += real;
       } else {
         if (rng.fixed && lens === 'expert') {
@@ -7504,14 +8127,18 @@
     var collapsed = ui.card && ui.card.classList.contains('collapsed');
     var vw = canvas.clientWidth || window.innerWidth, vh = canvas.clientHeight || window.innerHeight;
     // Phone: the sheet covers the bottom of the view, so drop the rig until the island sits in the clear band above it.
-    var shiftGoal = 0;
-    if (narrow() && !overview && !collapsed && ui.card) {
+    // Hidden, the phone's card still holds the level-1 controls, so its height counts either way. A phone on its
+    // side has the card beside the scene, not under it: only the bar covers anything, at the top.
+    var shiftGoal = 0, phone = narrow(), wide = phone && sideways();
+    if (phone && !overview && ui.card) {
       var barH = ui.bar ? ui.bar.offsetHeight - 14 : 70;
-      shiftGoal = clamp((ui.card.offsetHeight - barH) / (vh || 1), 0, 0.55) * Math.tan(camera.fov * DEG / 2);
+      shiftGoal = clamp(((wide ? 0 : ui.card.offsetHeight) - barH) / (vh || 1), -0.3, 0.55) * Math.tan(camera.fov * DEG / 2);
     }
     shift += (shiftGoal - shift) * a;
     // On wide screens the card hides the left of the view: slide the picture right by half the card width (CSS px).
-    var sideGoal = (!narrow() && !overview && !collapsed && ui.card) ? (ui.card.offsetWidth + 24) / 2 : 0;
+    // A phone on its side has the card column on the right: slide the picture left by half of it.
+    var sideGoal = (!phone && !overview && !collapsed && ui.card) ? (ui.card.offsetWidth + 24) / 2 : 0;
+    if (wide && !overview && ui.card) sideGoal = -ui.card.offsetWidth / 2;
     side += (sideGoal - side) * a;
     if (Math.abs(side) > 0.5) camera.setViewOffset(vw, vh, -side, 0, vw, vh);
     else if (camera.view) camera.clearViewOffset();
@@ -7544,6 +8171,7 @@
     tickShadows(real);
 
     renderFrame();
+    tickGrips(real);
     stat.cpuMs = performance.now() - t0;
   }
 
@@ -7671,7 +8299,11 @@
 
     wirePointer();
     window.addEventListener('resize', resize);
-    document.addEventListener('visibilitychange', function () { last = performance.now(); if (document.hidden) { soundQuiet(); stopReading(); } });
+    document.addEventListener('visibilitychange', function () { last = performance.now(); if (document.hidden) { soundQuiet(); stopReading(); if (tilt.on) tiltOff(); gripEnd(false); } });
+    // Tilt never outlives the visitor's attention: another window or app in front switches it off. (Not while the
+    // leave is being asked: the system's own question takes the focus.)
+    window.addEventListener('blur', function () { if (tilt.on) tiltOff(); });
+    grips.box = $('grips');
     if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
       document.fonts.ready.then(function () {
         labels.forEach(function (s) { s._redraw(); });
@@ -7684,7 +8316,9 @@
       shadow: shadow, rig: rig,
       capture: capture, unload: unload, titles: titles, cards: cards, adapt: adapt, adaptRes: adaptRes,
       reloadThreads: refreshThreads,      // after changing PW.themes or PW.threads by hand
-      openWelcome: openWelcome, daily: daily, dailyText: dailyText, syncDaily: syncDaily, sweep: sweep, snd: snd, reading: reading, readingText: readingText, speechPieces: speechPieces, loads: loads, files: fileList, params: params, said: said, goal: goal, cam: cam, applySettings: applySettings, dataText: dataText, logText: logText, tableStrings: tableStrings, offlineFiles: offlineFiles, parseHash: parseHash, linkText: linkText, applyLink: applyLink, voyage: voyage, defs: defs
+      openWelcome: openWelcome, daily: daily, dailyText: dailyText, syncDaily: syncDaily, sweep: sweep, snd: snd, reading: reading, readingText: readingText, speechPieces: speechPieces, loads: loads, files: fileList, params: params, said: said, goal: goal, cam: cam, applySettings: applySettings, dataText: dataText, logText: logText, tableStrings: tableStrings, offlineFiles: offlineFiles, parseHash: parseHash, linkText: linkText, applyLink: applyLink, voyage: voyage, defs: defs,
+      tilt: tilt, tiltCan: tiltCan, grips: grips, settle: settle, handsOpen: handsOpen,
+      gripAt: function (i, v, k) { var h = handlesOf(defs[active])[i]; return h && gripPoint(h, v, k) ? [gripPt.x, gripPt.y] : null; }     // where handle i would sit on screen at value v
     };
 
     wasNarrow = narrow();
@@ -8187,6 +8821,44 @@
       }
     }
 
+    // Hands on the scene: every handle names a slider or a button and has a place inside the island at the ends
+    // and the default of its control; tilt names a slider, a way to read the phone and a sentence on how to hold it.
+    if (def.handles !== undefined) {
+      var hl = def.handles, hp = defaults(def);
+      if (!Array.isArray(hl) || hl.length < 1 || hl.length > 2) note('handles must be a list of one or two handles');
+      if (list(hl).filter(function (h) { var k = h ? ctlOf(def, h.key) : null; return k && ctlIsSlider(k); }).length > 1) note('handles: one drag ring to an island (a second handle may be a tap on a button)');
+      list(hl).forEach(function (h, hi) {
+        var hc = h ? ctlOf(def, h.key) : null, htag = 'handle ' + (hi + 1) + ': ';
+        if (!h || typeof h.at !== 'function') { note(htag + 'needs at(v, p)'); return; }
+        if (!hc || !(ctlIsSlider(hc) || hc.type === 'button')) { note(htag + 'key "' + h.key + '" is not a slider or a button of this island'); return; }
+        if (h.hold !== undefined && typeof h.hold !== 'boolean') note(htag + 'hold must be true or false');
+        if (h.hold && hc.type === 'button') note(htag + 'hold is for a slider, not a button');
+        if (h['in'] !== undefined && !(h['in'] && h['in'].isObject3D)) note(htag + '`in` must be an Object3D');
+        if (h.ride !== undefined && !(h.ride && h.ride.isObject3D)) note(htag + '`ride` must be an Object3D');
+        if (h.twin !== undefined && (typeof h.twin !== 'function' || hc.type === 'button')) note(htag + '`twin` must be a function like at, on a slider');
+        if (h.pick !== undefined && (typeof h.pick !== 'function' || typeof h.twin !== 'function')) note(htag + '`pick` must be a function, beside a twin');
+        if (h.stem !== undefined && !(Array.isArray(h.stem) && h.stem.length === 3 && fin(h.stem[0]) && fin(h.stem[1]) && fin(h.stem[2]))) note(htag + '`stem` must be a point [x, y, z]');
+        if (h.stem !== undefined && hc.type === 'button') note(htag + '`stem` is for a slider, not a button');
+        (hc.type === 'button' ? [0] : [Number(hc.min), Number(hp[hc.key]), Number(hc.max)]).forEach(function (hv) {
+          var a = null;
+          try { a = h.at(hv, hp); } catch (e) { note(htag + 'at(' + hv + ') threw: ' + errText(e)); return; }
+          if (typeof h.twin === 'function') {
+            var a2 = null;
+            try { a2 = h.twin(hv, hp); } catch (e) { note(htag + 'twin(' + hv + ') threw: ' + errText(e)); }
+            if (a2 && !(Array.isArray(a2) && a2.length === 3 && fin(a2[0]) && fin(a2[1]) && fin(a2[2]))) note(htag + 'twin(' + hv + ') must return three finite numbers');
+          }
+          if (!Array.isArray(a) || a.length !== 3 || !fin(a[0]) || !fin(a[1]) || !fin(a[2])) { note(htag + 'at(' + hv + ') must return three finite numbers'); return; }
+          if (!h['in'] && (Math.hypot(a[0], a[2]) > 6.001 || a[1] < -0.001 || a[1] > 8.001)) note(htag + 'at(' + hv + ') is outside the island (radius 6, height 8)');
+        });
+      });
+    }
+    if (def.tilt !== undefined) {
+      var tl = def.tilt;
+      if (!tl || !ctlIsSlider(ctlOf(def, tl.key))) note('tilt.key must be a slider of this island');
+      else if (tl.from !== 'flat' && tl.from !== 'edge') note('tilt.from must be "flat" or "edge"');
+      else if (typeof tl.hint !== 'string' || !/\S+\s+\S+.*[.!?]$/.test(tl.hint)) note('tilt.hint must be a sentence on how to hold the phone');
+    }
+
     // The sweep: the first slider against the first readout row that starts with a number, nine short runs.
     // Nothing may throw, and the island must draw as many objects after it as before.
     var swRows = def.sweep && typeof def.sweep === 'object' ? def.sweep.rows : null;
@@ -8273,6 +8945,7 @@
   // unload: { calls, freed: { geometries, textures } } and any failure is added to errors.
   PW.selfTest = function (opts) {
     opts = opts || {};
+    tiltOff(); gripEnd(false);
     if (voyage.on) setVoyage(false, true);          // the test walks the helix; the voyage resumes after it
     var steps = opts.steps > 0 ? Math.round(opts.steps) : 240;
     var todo = Object.keys(defs).map(Number).sort(function (a, b) { return a - b; });

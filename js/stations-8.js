@@ -1758,8 +1758,7 @@
         reset(defaults(controls));
         while (s.todo > 0) refill(NP);
         // Voyage: the two protons and the panel of the orbital diagram travel on.
-        this.anchors = { protonA: protonA, protonB: protonB, moPanel: moPanel };
-        this.voyageStands = stands;
+        this.anchors = { protonA: protonA, protonB: protonB, moPanel: moPanel };        this.voyageStands = stands;
       },
       reset: reset,
       update: function (dt, p) {

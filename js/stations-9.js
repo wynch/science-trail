@@ -677,6 +677,8 @@
       law: 'ν̃ = (1/2πc)·√(k/μ)',
       text: 'Left: the electron pairs around the central atom push each other apart, and the molecule finds its shape. Lone pairs (violet) push harder. Right: the same molecule vibrates. A vibration absorbs infrared light only if it makes the dipole arrow change. That is how CO₂ traps heat.',
       controls: controls,
+      // Hands on the scene: a tap on the left molecule's central atom scrambles its shape.
+      handles: [ { key: 'scramble', at: function () { return [LX, LY, 0]; } } ],
       build: function (g) {
         var i, key;
         for (key in EL) mats[key] = PW.mat(EL[key].col, { emissive: 0.3, rough: 0.4 });
@@ -1305,6 +1307,8 @@
           return heatOut;
         }
       },
+      // Hands on the scene: a tap on the box of atoms flash-freezes them.
+      handles: [ { key: 'quench', at: function () { return [BX0 + W / 2, BY0 + H / 2, 0]; } } ],
       build: function (g) {
         var i, z = 0.3;
         var dark = PW.mat(C.ink, { rough: 0.9 }), wood = PW.mat(C.slate, { rough: 0.75, emissive: 0.1 });

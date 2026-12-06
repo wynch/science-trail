@@ -967,6 +967,8 @@
         at(mutMark, new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.26, 12).rotateX(Math.PI), PW.mat(C.coral, { emissive: 0.7 })), 0, 0.92, 0);
         text(mutMark, 'changed', 0, 1.25, 0, 0.2, css(C.coral));
         gRead.add(mutMark);
+        // Hands on the scene: a tap on the gene's helix changes one base (shown in the reading view only).
+        this.handles = [ { key: 'mutate', at: function () { return [1.4, Y_GENE, 0]; } } ];
         labCodon = text(gRead, '', 0, 1.42, 0, 0.26, css(C.amber));
         KIND_NAME.forEach(function (nm, k) { text(gRead, nm, 3.95, Y_AA + 0.55 - 0.3 * k, 0, 0.2, css(KIND_HEX[k])); });
 

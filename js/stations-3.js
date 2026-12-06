@@ -470,6 +470,8 @@
         { key: 'lines', label: 'Show field lines', plain: 'Show the lines of push', lvl: 2, type: 'toggle', value: DEF.lines },
         { key: 'equi', label: 'Show equipotentials', plain: 'Show level lines, as on a hill map', lvl: 2, type: 'toggle', value: DEF.equi }
       ],
+      // Hands on the scene: the right charge slides along the line through both; the left one mirrors it.
+      handles: [ { key: 'gap', at: function (gap) { return [gap / 2, CY, 0]; } } ],
       build: function (g) {
         var sg = new THREE.SphereGeometry(1, 24, 16);
         left = new THREE.Mesh(sg, PW.mat(C.coral, { emissive: 0.5, rough: 0.4 }));
@@ -941,6 +943,13 @@
           { value: 'p', label: 'p: field in the plane' }
         ] },
         { key: 'colors', label: 'Split into colours', lvl: 2, type: 'toggle', value: DEF.colors }
+      ],
+      // Hands on the scene: the lamp, carried round the point where the ray meets the surface. Same place as apply() puts it.
+      handles: [
+        { key: 'angle', at: function (deg, p) {
+          var th = deg * Math.PI / 180, inside = flag(p.inside, DEF.inside), len = (inside ? glassLen(th) : LAIR) + 0.2;
+          return [-Math.sin(th) * len, TOP - (inside ? 1 : -1) * Math.cos(th) * len, 0];
+        } }
       ],
       build: function (g) {
         var gm = PW.mat(C.sky, { opacity: 0.22, rough: 0.2 });

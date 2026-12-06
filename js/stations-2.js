@@ -1654,6 +1654,8 @@
         g.add(thermLabel);
         // Voyage: the particles are one instanced mesh, so the solid parts round them travel on.
         this.anchors = { piston: piston, chamber: glass, gauge: fill, bulb: bulb };
+        // Hands on the scene: the piston slides with Volume (low on its face).
+        this.handles = [ { key: 'vol', at: function (v) { return [X0 + L * v / 100 + 0.07, Y0 + 0.8, 0]; } } ];
 
         reset(defaults(controls));
       },

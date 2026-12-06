@@ -599,6 +599,7 @@
       law: 'CMC ≈ e^(Δμ°/k_BT)',
       text: 'Each molecule has a blue head that likes water and two amber tail beads that avoid it. Water is not drawn. Tails that touch stick, so the molecules gather with tails inside and heads outside: a micelle or, with slimmer heads, a sheet like a cell membrane. Nobody gives instructions.',
       controls: controls,
+      // Hands on the scene: a tap on the box of molecules scatters them.
       build: function (g) {
         var i, z = 0.3;
         var dark = PW.mat(C.ink, { rough: 0.9 }), wood = PW.mat(C.slate, { rough: 0.75, emissive: 0.1 });
@@ -1309,6 +1310,8 @@
           return heatOut;
         }
       },
+      // Hands on the scene: a tap on the board of the live chain stretches it out.
+      handles: [ { key: 'unfold', at: function () { return [LCX, LCY, 0]; } } ],
       build: function (g) {
         var z = 0.3, i;
         var dark = PW.mat(C.ink, { rough: 0.9 }), wood = PW.mat(C.slate, { rough: 0.75, emissive: 0.1 });

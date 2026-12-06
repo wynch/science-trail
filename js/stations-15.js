@@ -1368,6 +1368,8 @@
         fpDot = at(g, new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), PW.mat(C.amber, { emissive: 0.8 })), 0, BY0, 0);
         // Voyage: the animals are instanced, so the meadow floor, the head of the trace and the balance point travel on.
         this.anchors = { meadow: field, head: head, balance: fpDot };
+        // Hands on the scene: a tap on the prey grazing at the front of the meadow halves them.
+        this.handles = [ { key: 'kick', at: function () { return [1.2, 0.15, -1.6]; } } ];
 
         lblBox = text(g, '', 0, BY1 + 0.42, 0, 0.25);
         lblAx = text(g, 'prey →', BX - 0.5, BY0 - 0.25, BZ, 0.22, css(C.paper));

@@ -222,6 +222,11 @@
       law: 'δS = 0,  S = ∫(T − V) dt',
       text: 'Both balls leave A and reach B in exactly 2 seconds. The mint ball takes the real path. The amber ball takes a path you bend. Add up moving energy minus height energy along each path: that is the action. Here the real path has the smallest. In general, small bends barely change its action.',
       controls: controls,
+      // Hands on the scene: the middle of the amber path. At t = T/2 the wiggle term is sin π = 0, so that point sits
+      // exactly a₁ above the real path's top: the bend is the height of the middle, whatever the wiggle.
+      handles: [ { key: 'bend', at: function (a1, p) {
+        return [0, wy(yPath(isFinite(p.g) ? p.g : 9.8, a1, isFinite(p.wiggle) ? p.wiggle : 0, TT / 2)), 0.03];
+      } } ],
       readoutCore: 3,
       quest: [
         { ask: 'Bend or wiggle the amber path until the amber bar on the right passes 4.',
@@ -730,6 +735,12 @@
         lblSep.position.set(0, 0.62, 0.9);
         g.add(lblA, lblB, lblSep);
         this.anchors = { bobA: pa.bob2, bobB: pb.bob2, base: base };   // voyage: what travels on
+        // Hands on the scene: the amber lower bob. Both arms start straight at the release angle, so the bob starts
+        // 2L out from the pivot; in the hand both pendulums wait there, and letting go is the release.
+        this.handles = [
+          { key: 'angle', hold: true, ride: pa.bob2,
+            at: function (a) { return [2 * L * Math.sin(a * DEG), PIV - 2 * L * Math.cos(a * DEG), 0]; } }
+        ];
 
         // The old model's ghost: pale dashed rod with both bobs on it, locked straight; hidden unless the toggle is on.
         gh = new THREE.Group();
@@ -1505,6 +1516,11 @@
         lblFall.visible = false;
         g.add(lblL, lblT, lblW, lblFall);
         this.anchors = { top: top, stand: stand, foot: foot };   // voyage: what travels on
+        // Hands on the scene: the disc itself, in the top's own frame. A tap is a kick. (No ring on the knob: it
+        // goes round by itself, and a ring to drag on a thing that moves is a ring that leaves the hand.)
+        this.handles = [
+          { key: 'kick', 'in': top, at: function () { return [0, LC, 0]; } }
+        ];
 
         release(defaults(controls));
       },

@@ -323,6 +323,8 @@
       soundNote: 'With Twin trip on, a high click marks each second of the home clock and a lower click each second of the traveller\'s clock.',
       explore: { title: 'Moving clocks', start: { twin: true },
         text: 'The board is a map: place across, time up. The white line is the twin who stays home; the coral line is the twin who flies out and back. Count the ticks: the traveller\'s clock shows fewer. The faster the trip, the fewer ticks.' },
+      // The moving frame's world line (the ct′ axis) leans with β: at ct = 5.5 it is at x = 5.5β.
+      handles: [ { key: 'beta', at: function (b) { return [5.5 * b, BY + 5.5, 0.1]; } } ],
       build: function (g) {
         var i, k, j, x, t, a;
         board = new THREE.Group();
@@ -1119,7 +1121,6 @@
           return s.kind === 'light' ? { hole: hole, photon: photon, hoop: hoop } : { hole: hole, planet: planet, hoop: hoop };
         };
         this.voyageStands = posts.concat([plinth]);          // voyage: only these need the ground
-
         launch(defaults(controls));
       },
       reset: launch,
@@ -1767,7 +1768,6 @@
           return a;
         };
         this.voyageStands = [bench];                          // voyage: only this needs the ground
-
         configure(defaults(controls));
       },
       reset: configure,

@@ -1504,6 +1504,8 @@
       law: 'f = 3k_BT·R / (N·b²)',
       text: 'A long chain molecule is a random walk. Pull its end and it straightens, but a straighter chain has fewer shapes to choose from, so it pulls back. The tension comes from entropy, not from stretched bonds. Heat the chain and it pulls harder. Stop it crossing itself and the coil swells.',
       controls: controls,
+      // Hands on the scene: a tap on the fixed end shakes out a fresh chain (the pull is a force, so no drag).
+      handles: [ { key: 'shake', at: function () { return [X0, Y0, 0]; } } ],
       build: function (g) {
         var dark = PW.mat(C.slate, { rough: 0.8, emissive: 0.12 }), steel = PW.mat(C.steel, { metal: 0.6, rough: 0.4 });
         var i, flat;

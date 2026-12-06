@@ -495,6 +495,9 @@
         text(bench, '0°', xm, YB + 1.36, 0, 0.22, PW.css(C.steel));
         text(bench, '90°', xm, YB, 1.42, 0.22, PW.css(C.steel));
         text(bench, '180°', xm + 0.45, YB - 1.3, 0, 0.22, PW.css(C.steel));
+        // Hand: a tap on the Bloch sphere measures the spin drawn there. No grip on the tilt: the camera sees the
+        // magnet's turning plane almost edge-on, so even a 1.6 m arc spans 122 px for 180 steps on a phone.
+        this.handles = [ { key: 'measure', at: function () { return [BLOCH_X, BLOCH_Y, 0]; } } ];
 
         blocker = new THREE.Group();
         at(blocker, box(0.06, 0.8, 0.9, slate), 0, -0.47, 0);     // stops the "down" beam, lets the "up" beam pass

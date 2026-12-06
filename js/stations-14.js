@@ -912,6 +912,7 @@
         }
         // Voyage: the cell and the two bars every circuit shows are what travel on; the stand and the rack need ground.
         this.anchors = { cell: body, barU: bars[0], barV: bars[1] };
+        // Hands on the scene: a tap on the foot of the amber bar (the amber protein) is an inducer pulse on it.
         this.voyageStands = [plinth, stem, cup, rack];
         tag(g, 'molecules', BAR_X[1], BAR_Y0 + BAR_H * 1.12 + 0.55, BAR_Z, 0.22, MUTED);
         tag(g, 'white mark: no noise', BAR_X[1] - 0.15, BAR_Y0 + BAR_H * 1.12 + 0.24, BAR_Z, 0.17, MUTED);
@@ -2188,6 +2189,8 @@
         // Voyage: the axon itself is instanced, so its stimulating sleeve stands in for it, with the stimulator,
         // its lamp and the membrane of the close-up. The bench legs need ground.
         this.anchors = { stimulator: stim, lamp: lamp, sleeve: sleeve, membrane: leafA };
+        // Hands on the scene: a tap on the front of the stimulator box is a zap.
+        this.handles = [ { key: 'zap', at: function () { return [-4.3, 4.3, -0.25]; } } ];
         this.voyageStands = legs;
 
         reset(defaults(controls));

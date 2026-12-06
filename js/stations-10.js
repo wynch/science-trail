@@ -420,6 +420,11 @@
       law: 'K = e^(−ΔG°/RT)',
       text: 'Three hundred molecules hop between two forms, A and B. The platform heights differ by the heat of reaction, and the widths show how many states each form has. The hops never stop. Balance comes when as many go one way as the other: the lowest point of the Gibbs energy.',
       controls: controls,
+      // Hands on the scene: platform B rides up and down with the heat of reaction (its width follows ΔS°, as in statics).
+      handles: [ { key: 'dH', at: function (dH, p) {
+        var dS = clamp(num(p.dS, -20), -100, 100);
+        return [EDGE + W0 * Math.pow(3, dS / 200) / 2, Y_A + dH * H_SCALE, 0];
+      } } ],
       build: function (g) {
         var dark = PW.mat(C.ink, { rough: 0.9 }), leg = PW.mat(C.slate, { rough: 0.7, emissive: 0.15 });
         var plinth = at(g, box(10.6, Y_FLOOR, DEPTH + 0.9, dark), 0, Y_FLOOR / 2, 0);
@@ -1030,6 +1035,9 @@
           return { t: clamp((T - 250) / 350, 0, 1), share: f, note: PW.fmt(T, 0) + ' K · ' + pctPlain(f) + ' can cross the hill' };
         }
       },
+      // Hands on the scene: a tap on the reactant well refills it. No drag on the hilltop: 3.3 m for 100 steps of Eₐ
+      // is under 1 px a step on a phone.
+      handles: [ { key: 'again', at: function () { return [X_A, yOf(0), 0]; } } ],
       build: function (g) {
         var dark = PW.mat(C.ink, { rough: 0.9 }), i;
         var plinth = at(g, box(X_R - X_L + 0.5, Y_FLOOR, 2 * ZH + 1.3, dark), 0, Y_FLOOR / 2, 0.15);
