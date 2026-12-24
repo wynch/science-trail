@@ -815,7 +815,7 @@ kbd {
   .cam:not(.open) .cam-grid .cam-btn { display: none; }
   .hint { font-size: 0.75rem; }
   .card, .card.wide {
-    left: 0; right: 0; bottom: 0; width: 100%; max-height: 46%;
+    left: 0; right: 0; bottom: 0; width: 100%; max-height: 42%;
     border-radius: 16px 16px 0 0; border-left: 0; border-right: 0; border-bottom: 0;
     transition: none;
   }
@@ -921,6 +921,38 @@ body.is-overview .grips { display: none; }
   .card.collapsed #card-controls .ctl[data-lvl="1"]:not(.ctl-hand) ~ .ctl[data-lvl="1"]:not(.ctl-hand) ~ .ctl[data-lvl="1"]:not(.ctl-hand) { display: none; }
   .card.collapsed #card-readout dt, .card.collapsed #card-readout dd { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 }
+/* Phone: the scene in full screen. The bar and the card's text go; the first level-1 control stays as one line over
+   the bottom of the picture, with the rings in the scene. The same button brings everything back. */
+.full-btn { display: none; }
+.full-btn .full-out, body.is-full .full-btn .full-in { display: none; }
+body.is-full .full-btn .full-out { display: inline; }
+@media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (min-width: 480px) and (max-width: 960px) {
+  .full-btn {
+    display: grid; place-items: center; position: fixed; z-index: 3; right: var(--pad-r);
+    top: calc(7.25rem + env(safe-area-inset-top, 0px));
+    width: max(var(--tap, 0px), 1.875rem); height: max(var(--tap, 0px), 1.875rem); opacity: 0.85;
+  }
+  body.is-overview .full-btn { display: none; }
+  body.is-full .full-btn { top: calc(8px + env(safe-area-inset-top, 0px)); opacity: 1; }
+  body.is-full .bar, body.is-full .card-nav, body.is-full .card h1, body.is-full .card .card-head,
+  body.is-full #card-readout, body.is-full #card-controls .ctl-hand,
+  body.is-full #card-controls .ctl[data-lvl="1"]:not(.ctl-hand) ~ .ctl[data-lvl="1"]:not(.ctl-hand) { display: none !important; }
+  body.is-full .card, body.is-full .card.collapsed {
+    left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: none; border: 0; border-radius: 0;
+    background: linear-gradient(to top, rgba(10, 12, 30, 0.82) 55%, rgba(10, 12, 30, 0)); box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  body.is-full .card-scroll { padding: 22px var(--pad-r) max(10px, env(safe-area-inset-bottom, 0px)) var(--pad-l); overflow: hidden; }
+  body.is-full #card-controls .ctl { margin: 0; }
+  body.is-full .hint { left: 50%; max-width: calc(100% - 32px); }
+  /* Folded card: the hand rows keep their button; the sentence beside it comes back with "Show". */
+  .card.collapsed .ctl-hand .xnote:empty { display: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 480px) and (max-width: 960px) {
+  .full-btn { top: calc(3.25rem + env(safe-area-inset-top, 0px)); right: calc(var(--col) + 8px); }
+  body.is-full .full-btn { right: var(--pad-r); }
+  body.is-full .card-scroll { padding-left: 15%; padding-right: 15%; }
+}
 </style>
 </head>
 <body>
@@ -1012,6 +1044,7 @@ body.is-overview .grips { display: none; }
   </div>
 </header>
 
+<button class="cam-btn full-btn" id="btn-full" type="button" aria-pressed="false" aria-label="Scene in full screen"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="full-in" d="M2 6.5V2h4.5M11.5 2H16v4.5M16 11.5V16h-4.5M6.5 16H2v-4.5"/><path class="full-out" d="M6.5 2v4.5H2M16 6.5h-4.5V2M11.5 16v-4.5H16M2 11.5h4.5V16"/></svg></button>
 <p class="hint" id="hint"></p>
 <div class="voyage-line" id="voyage-line" aria-hidden="true"></div>
 <p class="voyage-part" id="voyage-part" aria-hidden="true"></p>

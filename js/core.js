@@ -2147,7 +2147,7 @@
     // The bar takes a larger share of so short a view than of a wide screen's (about 8 % there): step back by the
     // difference, so the top of the demo clears the bar and the near rim stays in view.
     var back = 1;
-    if (sideways() && ui.card && ui.card.offsetWidth) {
+    if (sideways() && !full && ui.card && ui.card.offsetWidth) {
       var vw = window.innerWidth || 1, vh = window.innerHeight || 1;
       aspect = Math.max(0.3, (vw - ui.card.offsetWidth) / vh);
       if (ui.bar && ui.bar.offsetHeight) back = clamp(0.92 / (1 - ui.bar.offsetHeight / vh), 1, 1.3);
@@ -3118,7 +3118,7 @@
     // A phone on its side has the card beside the scene: the line then rests on the bottom edge.
     var low = narrow() && !overview && ui.card && ui.card.offsetHeight;
     ui.hint.style.top = low ? 'auto' : ((ui.bar && ui.bar.offsetHeight ? ui.bar.offsetHeight : 74) + 2) + 'px';
-    ui.hint.style.bottom = low ? ((sideways() ? 0 : ui.card.offsetHeight) + 10) + 'px' : 'auto';
+    ui.hint.style.bottom = low ? ((sideways() && !document.body.classList.contains('is-full') ? 0 : ui.card.offsetHeight) + 10) + 'px' : 'auto';
   }
 
   function endHint() {
@@ -4002,6 +4002,33 @@
       if (ui.scroll) ui.scroll.scrollTop = 0;
       showHint();
     }
+  }
+
+  // ---- phone: the scene in full screen. The card folds to its first control; the bar goes (index.html, body.is-full).
+  var full = false, fullWas = false, fullReal = false;
+  function setFull(on) {
+    on = !!on && narrow() && !overview;
+    if (on === full) return;
+    full = on;
+    document.body.classList.toggle('is-full', full);
+    var b = $('btn-full');
+    if (b) {
+      b.setAttribute('aria-pressed', full ? 'true' : 'false');
+      b.setAttribute('aria-label', tr(full ? 'Leave full screen' : 'Scene in full screen'));
+    }
+    if (full) { fullWas = !!(ui.card && ui.card.classList.contains('collapsed')); setCollapsed(true); }
+    else setCollapsed(fullWas);
+    // Where the browser can also hide its own bars (not on an iPhone), ask for that too; a refusal changes nothing.
+    try {
+      var d = document, r = d.documentElement;
+      if (full && r.requestFullscreen && !d.fullscreenElement) {
+        var p = r.requestFullscreen({ navigationUI: 'hide' });
+        fullReal = true;
+        if (p && p.catch) p.catch(function () { fullReal = false; });
+      }
+      else if (!full && fullReal && d.fullscreenElement && d.exitFullscreen) { fullReal = false; d.exitFullscreen(); }
+    } catch (e) { fullReal = false; }
+    showHint();
   }
 
   // ---- graph panel
@@ -6343,6 +6370,7 @@
     hoverN = 0;
     if (canvas) canvas.style.cursor = '';
     document.body.classList.toggle('is-overview', overview);
+    if (overview) setFull(false);
     if (ui.overview) ui.overview.setAttribute('aria-pressed', overview ? 'true' : 'false');
     if (overview && titlesDirty && titles) { titlesDirty = false; titles.draw(); }
     showHint();
@@ -7253,6 +7281,11 @@
     if (ui.next) ui.next.addEventListener('click', function () { step(1); });
     if (ui.restart) ui.restart.addEventListener('click', restart);
     if (ui.hide) ui.hide.addEventListener('click', function () { setCollapsed(!ui.card.classList.contains('collapsed')); });
+    var fb = $('btn-full');
+    if (fb) fb.addEventListener('click', function () { setFull(!full); });
+    document.addEventListener('fullscreenchange', function () { if (full && fullReal && !document.fullscreenElement) { fullReal = false; setFull(false); } });
+    document.addEventListener('keydown', function (e) { if (full && e.key === 'Escape') setFull(false); });
+    window.addEventListener('resize', function () { if (full && !narrow()) setFull(false); });
     if (ui.btnGraph) ui.btnGraph.addEventListener('click', function () { setGraphOpen(!graphOpen()); });
 
     TABS.forEach(function (k) {
@@ -8132,13 +8165,13 @@
     var shiftGoal = 0, phone = narrow(), wide = phone && sideways();
     if (phone && !overview && ui.card) {
       var barH = ui.bar ? ui.bar.offsetHeight - 14 : 70;
-      shiftGoal = clamp(((wide ? 0 : ui.card.offsetHeight) - barH) / (vh || 1), -0.3, 0.55) * Math.tan(camera.fov * DEG / 2);
+      shiftGoal = clamp(((wide && !full ? 0 : ui.card.offsetHeight) - barH) / (vh || 1), -0.3, 0.55) * Math.tan(camera.fov * DEG / 2);
     }
     shift += (shiftGoal - shift) * a;
     // On wide screens the card hides the left of the view: slide the picture right by half the card width (CSS px).
     // A phone on its side has the card column on the right: slide the picture left by half of it.
     var sideGoal = (!phone && !overview && !collapsed && ui.card) ? (ui.card.offsetWidth + 24) / 2 : 0;
-    if (wide && !overview && ui.card) sideGoal = -ui.card.offsetWidth / 2;
+    if (wide && !full && !overview && ui.card) sideGoal = -ui.card.offsetWidth / 2;
     side += (sideGoal - side) * a;
     if (Math.abs(side) > 0.5) camera.setViewOffset(vw, vh, -side, 0, vw, vh);
     else if (camera.view) camera.clearViewOffset();
