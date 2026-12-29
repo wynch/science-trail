@@ -1191,6 +1191,45 @@
         }
       },
       deep: {
+        ladder: {
+          words: [
+            'A planet stays up because it moves sideways. Gravity pulls it in, and its sideways motion keeps carrying it past the hole.',
+            'Newton\'s gravity leaves it at that: the closer the planet comes, the more its own turning throws it back out. It can never reach the very centre unless it is aimed straight at it.',
+            'Einstein\'s gravity adds something Newton\'s lacks. Much farther out than this map it hardly shows, and only turns the orbit a little each lap. Close to the hole it takes over, and nothing brings the planet back.'
+          ],
+          numbers: function (p) {
+            var f = PW.plain;
+            if (p.kind === 'light') {
+              var b = p.b, bc = 5.196, by = PW.round(Math.abs(b - bc), 3);
+              return [
+                'The light is aimed ' + f(b) + ' M to the side of the centre. M is half the radius of the hole.',
+                'Light aimed closer than ' + f(bc) + ' M is caught. Yours is ' + f(by) + ' M ' + (b < bc ? 'inside that line: it falls in.' : 'outside that line: it gets away.'),
+                'Far from the hole the bend is 4 ÷ b = 4 ÷ ' + f(b) + ' = about ' + f(4 / b, 2) + ' radians, or ' + f(4 / b * 180 / Math.PI, 0) + '°.' + (b < bc ? ' This close, that rule no longer holds.' : ' The real bend is larger, because this ray passes close.')
+              ];
+            }
+            var r = p.r0, L2 = PW.round(p.L * p.L), r2 = PW.round(r * r), start = 'At the start, ' + f(r) + ' M out, call Newton\'s pull 100. ';
+            if (!(L2 > 0)) return [start + 'With no sideways motion nothing throws the planet outward.', 'There is no extra pull either: it falls straight in.'];
+            // Doubled and quadrupled from the figures printed, so the sums can be redone by hand.
+            var out1 = PW.round(100 * L2 / r, 1), ex1 = PW.round(300 * L2 / r2, 1), into = PW.round(100 + ex1, 1);
+            var lines = [
+              'L is the Angular momentum slider: distance times sideways speed. Yours is ' + f(p.L) + ', so L² = ' + f(L2) + '.',
+              start + 'The sideways motion throws the planet outward with 100 × L² ÷ r = 100 × ' + f(L2) + ' ÷ ' + f(r) + ' = ' + f(out1) + '.',
+              'Einstein\'s formula adds an inward pull of 3 × 100 × L² ÷ r² = 300 × ' + f(L2) + ' ÷ ' + f(r2) + ' = ' + f(ex1) + '.',
+              'In: 100 + ' + f(ex1) + ' = ' + f(into) + '. Out: ' + f(out1) + '. ' + (Math.abs(into - out1) < 0.15 ? 'They balance, or very nearly.' : into > out1 ? 'Inward wins, so the planet starts to fall.' : 'Outward wins, so the planet starts to climb.')
+            ];
+            if (r / 2 > 2) lines.push('At half that distance, call Newton\'s pull there 100 again. The outward throw doubles to ' + f(2 * out1) + ', but the extra pull grows four times, to ' + f(4 * ex1) + '. Close enough to the hole, the extra pull always wins.');
+            return lines;
+          },
+          law: {
+            tex: String.raw`\text{outward push} = \frac{L^2}{r^3} - \frac{M}{r^2} - \frac{3\,M L^2}{r^4}`,
+            letters: [['r', 'distance from the centre of the hole'], ['L', 'angular momentum: distance times sideways speed'], ['M', 'mass of the hole, written as a length (the hole\'s edge is at 2 M)']],
+            use: [
+              'The first term is the throw outward from going round. The second is Newton\'s pull. The third is Einstein\'s, and Newton has nothing like it.',
+              'Halve the distance and the three terms grow 8, 4 and 16 times. That is why the last one, tiny far out, decides everything close in.',
+              'Light has no Newton term: only the first and the third remain.'
+            ]
+          }
+        },
         eqs: [
           { tex: String.raw`ds^2 = -\left(1-\frac{2GM}{c^2 r}\right)c^2dt^2 + \left(1-\frac{2GM}{c^2 r}\right)^{-1}dr^2 + r^2\left(d\theta^2 + \sin^2\theta\,d\varphi^2\right)`,
             note: 'The Schwarzschild metric: the shape of spacetime outside a mass that does not spin.' },

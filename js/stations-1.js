@@ -477,6 +477,30 @@
         }
       },
       deep: {
+        ladder: {
+          words: [
+            'A steady cart covers the same distance every second. A cart that speeds up covers more in each second than in the one before.',
+            'So its lead or lag does not change evenly: from a standing start it falls behind at first, then closes in faster and faster. With enough track it always passes.',
+            'Speeding up at a constant rate means gaining the same extra speed every second. It is the speed that grows evenly; the distance grows by more each second.'
+          ],
+          numbers: function (p) {
+            var f = PW.plain, t = 3, u = PW.round(p.v0 + p.accel * t), avg = PW.round((p.v0 + u) / 2);
+            return [
+              'Take the first ' + t + ' s, on a track as long as you like. The steady cart does ' + f(p.speed) + ' m/s × ' + t + ' s = ' + f(p.speed * t) + ' m.',
+              'The other cart starts at ' + f(p.v0) + ' m/s and gains ' + f(p.accel) + ' m/s every second. After ' + t + ' s it does ' + f(p.v0) + ' + ' + f(p.accel) + ' × ' + t + ' = ' + f(u) + ' m/s.',
+              'Its speed grew evenly, so its average is halfway: (' + f(p.v0) + ' + ' + f(u) + ') ÷ 2 = ' + f(avg) + ' m/s.',
+              'So it has covered ' + f(avg) + ' m/s × ' + t + ' s = ' + f(avg * t) + ' m.'
+            ];
+          },
+          law: {
+            tex: String.raw`x = v_0\,t + \tfrac12\,a\,t^2`,
+            letters: [['x', 'distance covered, in metres'], ['v₀', 'speed at the start, in m/s'], ['a', 'speed gained each second, in m/s²'], ['t', 'time since the start, in seconds']],
+            use: [
+              'The first part is what the starting speed alone would cover. The second is the extra from speeding up; the ½ is there because the average gain is half the final gain.',
+              'From a standing start, twice the time gives four times the distance. For the steady cart a = 0, and only x = v₀·t is left.'
+            ]
+          }
+        },
         hood: {
           model: String.raw`Two carts on straight 11 m tracks. Far cart: \(\dot x = v\), with \(v\) read from the slider every frame. Near cart: \(\ddot x = a\), starting at \(x = 0\) with speed \(v_0\). No mass, no friction and no force appear: this island is kinematics only. A run ends when either cart reaches 11 m; the scene holds for 1 s and starts again.`,
           method: String.raw`Each frame applies the closed forms \(x \leftarrow x + (v + \tfrac12 a h)\,h\) and \(v \leftarrow v + a h\) with \(h\) the frame time. They are exact while the sliders hold still. The last step is cut to the moment the first cart reaches the end; for the near cart that is \(h = (-v + \sqrt{v^2 + 2a(11 - x)})/a\). Each post is dated back to its exact half second inside the frame. Changing the start speed restarts the run; the other two sliders act mid-run. No random numbers.`,
@@ -1810,6 +1834,34 @@
         }
       },
       deep: {
+        ladder: {
+          words: [
+            'Lifting the bob stores energy in its height. Let go, and height turns into speed; on the way up, speed turns back into height.',
+            'Nothing is lost on the way as long as no air drags on it. So the bob comes back exactly as high as it started, and never higher.',
+            'With no air drag it is fastest at the bottom, where it has spent all the height it had.'
+          ],
+          numbers: function (p) {
+            // Each line starts from the figures printed on the line before, so the sums can be redone by hand.
+            var f = PW.plain, h0 = p.length * (1 - Math.cos(p.angle * DEG)), small = h0 < 0.1 ? 2 : 0;
+            var h = PW.round(h0, 4 + small), e = PW.round(G * h, 3 + small), v2 = PW.round(2 * e);
+            var out = [
+              'Pulled out to ' + f(p.angle) + '°, a ' + f(p.length) + ' m rod holds the bob ' + f(h, 6) + ' m above its lowest point.',
+              'The bob has a mass of 1 kg, so its height energy is mass × gravity × height = 1 × 9.81 × ' + f(h, 6) + ' = ' + f(e, 5) + ' J.',
+              'With no air drag, all of it is moving energy at the bottom: ½ × 1 × speed² = ' + f(e, 5) + ' J.',
+              'So speed² = ' + f(v2, 5) + ', and the speed is ' + fx(Math.sqrt(v2), 2) + ' m/s.'
+            ];
+            if (p.drag > 0) out.push('Air drag is on, so the real bob is slower than this: some of the energy has warmed the air.');
+            return out;
+          },
+          law: {
+            tex: String.raw`\tfrac12\,m\,v^2 = m\,g\,h \qquad v = \sqrt{2\,g\,h}`,
+            letters: [['m', 'mass of the bob, in kg'], ['v', 'speed at the bottom, in m/s'], ['g', 'strength of gravity, 9.81 m/s²'], ['h', 'height dropped, in metres']],
+            use: [
+              'The mass stands on both sides, so it cancels: with no air drag, a heavy bob and a light one pass the bottom at the same speed.',
+              'Speed goes as the square root of the height. Four times the drop gives only twice the speed.'
+            ]
+          }
+        },
         hood: {
           model: String.raw`A point bob of mass 1 kg on a rigid rod without mass: \(\ddot\theta = -(g/L)\sin\theta - c\,\dot\theta\), with \(g = 9.81\ \mathrm{m/s^2}\) and \(c\) in 1/s. It is released from rest at \(-\theta_0\). Moving energy \(K = \tfrac12 L^2\dot\theta^2\) and height energy \(U = gL(1 - \cos\theta)\), both in joules because the mass is 1 kg.`,
           method: String.raw`Classical fourth-order Runge–Kutta on \((\theta, \dot\theta)\), four substeps per frame, about 4 ms each at 60 frames a second. With no drag, the energy error after an hour is about one part in \(10^9\) at the opening values and under one part in \(10^8\) anywhere on the sliders (measured at 60 frames a second; about thirty times larger at 30). Changing the length or the release angle restarts the swing; the drag acts at once. No random numbers.`,

@@ -99,6 +99,11 @@
     return Number(s) === 0 ? (0).toFixed(d) : s;
   };
 
+  // A number for worked arithmetic: rounded to at most d decimals, no trailing zeros, a real minus sign. The next line
+  // of the sum must start from the number printed, so take PW.round first and print that.
+  PW.round = function (x, d) { return Number(Number(x).toFixed(d === undefined ? 4 : d)); };
+  PW.plain = function (x, d) { return String(PW.round(x, d)).replace('-', '−'); };
+
   // ------------------------------------------------------------------ languages
   //
   // The page is written in English. Another language is a dictionary, English string to translation, registered
@@ -3964,6 +3969,85 @@
     return s;
   }
 
+  // ---- Theory in four steps (def.deep.ladder): in words, with the visitor's numbers, the working law, the full theory
+  // Study opens the first step and each step ends on a button to the next; Expert has them all open.
+  var rungs = { n: 0, open: {}, numbers: null, text: '' };
+
+  function ladderOf(def) {
+    var l = def && def.deep && def.deep.ladder;
+    return l && typeof l === 'object' && list(l.words).length && typeof l.numbers === 'function' && l.law && l.law.tex ? l : null;
+  }
+
+  function rung(box, k, title, L, next) {
+    var d = el('details', 'rung'), s = el('summary');
+    s.appendChild(el('span', 'rung-n', String(k)));
+    s.appendChild(el('span', '', title));
+    d.appendChild(s);
+    var body = el('div', 'rung-body');
+    d.appendChild(body);
+    d.open = L === 'expert' || (rungs.open[k] === undefined ? k === 1 : rungs.open[k]);
+    d.addEventListener('toggle', function () {
+      if (L !== 'expert') rungs.open[k] = d.open;
+      if (d.open) refitEqs(d);          // a closed step has no width to fit its equations to
+    });
+    if (next && L !== 'expert') {
+      var b = el('button', 'btn rung-next', trf('Next: {0}', next));
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        var to = d.nextElementSibling;
+        if (!to) return;
+        to.open = true;
+        var head = to.querySelector('summary');
+        head.focus({ preventScroll: true });
+        if (ui.scroll) ui.scroll.scrollTop += head.getBoundingClientRect().top - ui.scroll.getBoundingClientRect().top - (ui.tabs ? ui.tabs.offsetHeight : 0) - 8;
+      });
+      d._next = b;
+    }
+    box.appendChild(d);
+    return d;
+  }
+
+  function endRung(d) { if (d._next) d.lastChild.appendChild(d._next); }
+
+  function renderLadder(box, l, L) {
+    if (rungs.n !== active) { rungs.n = active; rungs.open = {}; }
+    var a = rung(box, 1, 'In words', L, 'With your numbers');
+    list(l.words).forEach(function (t) { a.lastChild.appendChild(el('p', '', String(t))); });
+    endRung(a);
+    var b = rung(box, 2, 'With your numbers', L, 'The working law');
+    b.lastChild.appendChild(el('p', 'rung-tip', 'These follow the sliders on the Play tab.'));
+    rungs.numbers = b.lastChild.appendChild(el('ol', 'steps'));
+    rungs.text = '';
+    drawNumbers();
+    endRung(b);
+    var c = rung(box, 3, 'The working law', L, 'The full theory');
+    c.lastChild.appendChild(eqBox('eq-tex', l.law.tex));
+    var ul = c.lastChild.appendChild(el('ul', 'letters'));
+    list(l.law.letters).forEach(function (x) {
+      var li = ul.appendChild(el('li')), t = el('b', '', String(x[0]));
+      t.setAttribute('translate', 'no');
+      li.appendChild(t);
+      li.appendChild(el('span', '', String(x[1])));
+    });
+    list(l.law.use).forEach(function (t) { c.lastChild.appendChild(el('p', '', String(t))); });
+    endRung(c);
+    return rung(box, 4, 'The full theory', L).lastChild;
+  }
+
+  // Step 2 is worked with the values now on the controls; it is written again only when a line changes.
+  function drawNumbers() {
+    var def = defs[active], l = ladderOf(def), ol = rungs.numbers;
+    if (!l || !ol || rungs.n !== active) return;
+    var lines = list(safe(l, 'numbers', [params[active]])).map(String), key = lines.join('\n');
+    if (key === rungs.text) return;
+    rungs.text = key;
+    while (ol.children.length > lines.length) ol.removeChild(ol.lastChild);
+    lines.forEach(function (t, i) {
+      if (!ol.children[i]) ol.appendChild(el('li', '', t));
+      else ol.children[i].textContent = t;
+    });
+  }
+
   function textList(parent, tag, cls, items) {
     var ul = el(tag, cls);
     if (cls === 'refs') ul.setAttribute('translate', 'no');     // books and papers keep their own titles and language
@@ -3980,6 +4064,8 @@
     var def = defs[active], d = def && def.deep;
     if (!d) return;
     // The only place the island's level shows: it is the level of this tab, not of the island.
+    var ladder = ladderOf(def), whole = box;
+    if (ladder) box = renderLadder(whole, ladder, L);       // step 4 holds the equations and the derivation
     if (def.level) box.appendChild(el('p', 'theory-level', trf('Theory level: {0}', def.level)));
     var sec;
     if (list(d.eqs).length) {
@@ -3994,6 +4080,7 @@
       });
     }
     if (list(d.derive).length) textList(deepSection(box, 'How to get there'), 'ol', 'steps', list(d.derive));
+    box = whole;
     if (list(d.facts).length) textList(deepSection(box, 'Out in the world'), 'ul', 'facts', list(d.facts));
     if (L !== 'expert') connectSection(box);        // Expert lists the reasons on the Play tab already
     if (list(d.refs).length) textList(deepSection(box, 'Read more'), 'ul', 'refs', list(d.refs));
@@ -7054,7 +7141,7 @@
   function spokenLines(node) {
     if (!node || node.hidden || !node.cloneNode) return [];
     var c = node.cloneNode(true), i, e;
-    var gone = c.querySelectorAll('[hidden], button, input, select, .sr-only');
+    var gone = c.querySelectorAll('details:not([open]) > :not(summary), [hidden], button, input, select, .sr-only');
     for (i = 0; i < gone.length; i++) if (gone[i].parentNode) gone[i].parentNode.removeChild(gone[i]);
     var shown = c.querySelectorAll('.eq-tex');            // one equation, however many pieces it is drawn in
     for (i = 0; i < shown.length; i++) shown[i].textContent = ' ' + tr('equation') + '. ';
@@ -8407,7 +8494,7 @@
         questClock += real;
         if (questClock >= 0.25) { questClock = 0; checkQuest(); checkTasks(); syncGhost(); syncSweep(); if (loads.stale) freshenCard(); }
       }
-      if (readoutClock >= 0.125) { readoutClock = 0; renderReadout(); drawTools(); }
+      if (readoutClock >= 0.125) { readoutClock = 0; renderReadout(); drawTools(); if (tab === 'theory') drawNumbers(); }
       graph.clock += real;
       if (graph.clock >= 0.083) { graph.clock = 0; drawGraph(); }
     }
@@ -9065,6 +9152,20 @@
       if (c.hardMin !== undefined && !(Number(c.hardMin) <= Number(c.min))) note('control "' + c.key + '": hardMin ' + c.hardMin + ' is not at or below min ' + c.min);
       if (c.hardMax !== undefined && !(Number(c.hardMax) >= Number(c.max))) note('control "' + c.key + '": hardMax ' + c.hardMax + ' is not at or above max ' + c.max);
     });
+    if (def.deep && def.deep.ladder !== undefined) {
+      var lad = ladderOf(def);
+      if (!lad) note('deep.ladder needs words, numbers(p) and law.tex');
+      else {
+        if (!list(lad.law.letters).length || !list(lad.law.use).length) note('deep.ladder.law needs letters and use');
+        [null, 'min', 'max', 'hardMin', 'hardMax'].forEach(function (end) {
+          var q = defaults(def);
+          if (end) list(def.controls).forEach(function (c) { if (c && typeof c[end] === 'number') q[c.key] = c[end]; });
+          var ls;
+          try { ls = lad.numbers(q); } catch (e) { ls = [errText(e) + ' NaN']; }
+          if (!list(ls).length || list(ls).some(function (t) { return typeof t !== 'string' || !t || /NaN|undefined|Infinity/.test(t); })) note('deep.ladder.numbers fails at ' + (end || 'the defaults') + ': ' + JSON.stringify(ls).slice(0, 200));
+        });
+      }
+    }
     if (def.deep && def.deep.hood !== undefined) {
       var hood = def.deep.hood;
       HOOD.forEach(function (hk) {

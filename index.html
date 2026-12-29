@@ -567,6 +567,27 @@ mjx-container:not([display="true"]) > svg { max-width: 100%; height: auto; }
 .try-exp b, .pin-result b { font-weight: 600; color: var(--text); }
 .try-foot { display: flex; align-items: center; gap: 10px; }
 .try-done { font-size: 0.75rem; font-weight: 500; color: var(--focus); }
+/* The four steps of Theory: js/core.js, renderLadder. */
+.rung { margin: 0 0 8px; border: 1px solid var(--panel-line); border-radius: 10px; background: var(--well); }
+.rung > summary {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border-radius: 10px;
+  font-family: var(--font-head); font-size: 0.9375rem; font-weight: 600; cursor: pointer; list-style: none;
+}
+.rung > summary::-webkit-details-marker { display: none; }
+.rung > summary::after { content: '+'; margin-left: auto; font-size: 1.125rem; font-weight: 500; color: var(--muted); }
+.rung[open] > summary::after { content: '−'; }
+.rung > summary:hover { background: var(--btn-hover); }
+.rung-n {
+  flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%;
+  border: 1px solid var(--level); font-size: 0.75rem; color: var(--level);
+}
+.rung-body { padding: 2px 12px 12px; }
+.rung-body > p { margin: 0 0 10px; }
+.rung-body > .rung-tip { font-size: 0.8125rem; color: var(--muted); }
+.letters { margin: 10px 0; padding: 0; list-style: none; font-size: 0.875rem; }
+.letters li { display: flex; gap: 10px; margin: 0 0 4px; }
+.letters b { flex: none; min-width: 2.75rem; font-weight: 600; color: var(--level); }
+.rung-next { margin-top: 4px; }
 .theory-level { margin: 0 0 14px; font-size: 0.8125rem; color: var(--muted); }
 
 /* ---- threads: link chips on the card, legend in the overview */

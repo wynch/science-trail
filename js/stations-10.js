@@ -555,6 +555,39 @@
         }
       },
       deep: {
+        ladder: {
+          words: [
+            'Two things decide where the balls sit. Low places are favoured, because falling gives off heat. Roomy places are favoured too, because there are more ways to be there.',
+            'Heat keeps every ball hopping both ways. If it is cold enough, the lower platform wins. The hotter it gets, the less the height matters and the more the room does.',
+            'The reaction seems to stop when as many balls hop one way as the other. Nothing has stopped: the two flows are equal.'
+          ],
+          numbers: function (p) {
+            // Each line starts from the figures printed on the line before, so the sums can be redone by hand.
+            var f = PW.plain, dH = num(p.dH, -10), dS = num(p.dS, -20), T = num(p.T, 300);
+            var ts = PW.round(T * dS / 1000), g = PW.round(dH - ts), rt = PW.round(0.008314 * T), lk = PW.round(-g / rt), k = Math.exp(lk), x = shareB(lk);
+            var ks = k >= 1e4 ? 'more than 10000' : k < 0.001 ? 'less than 0.001' : 'about ' + String(Number(k.toPrecision(4)));
+            return [
+              dH === 0 ? 'Height: the platforms are level, so going from A to B gives off no heat and takes none in: 0.'
+                : dH < 0 ? 'Height: going from A to B gives off ' + f(-dH) + ' kJ/mol of heat, written ' + f(dH) + '.'
+                : 'Height: going from A to B takes in ' + f(dH) + ' kJ/mol of heat, written +' + f(dH) + '.',
+              'Room: temperature × entropy change = ' + f(T) + ' × (' + f(dS) + ') = ' + f(T * dS) + ' J/mol, or ' + f(ts) + ' kJ/mol.',
+              'Take the second from the first: ' + f(dH) + ' − (' + f(ts) + ') = ' + f(g) + ' kJ/mol. ' + (g === 0 ? 'Zero: neither side is favoured.' : g < 0 ? 'Below zero favours B.' : 'Above zero favours A.'),
+              'Heat jiggles every ball by about R × T = 0.008314 × ' + f(T) + ' = ' + f(rt) + ' kJ/mol. Divide the result above by that, and turn the sign round so that favouring B counts as plus: ' + f(lk) + '.',
+              'K is 2.718 raised to that power (the eˣ key on a calculator): ' + ks + ' balls on B for each one on A.',
+              x > 0.9995 ? 'So the share on B, K ÷ (1 + K), is more than 99.9 %: nearly all of the 300 balls.'
+                : x < 0.0005 ? 'So the share on B, K ÷ (1 + K), is less than 0.1 %: hardly any of the 300 balls.'
+                : 'So the share on B is K ÷ (1 + K) = ' + f(100 * x, 1) + ' %, about ' + f(300 * x, 0) + ' of the 300 balls.'
+            ];
+          },
+          law: {
+            tex: String.raw`\Delta G^\circ = \Delta H^\circ - T\,\Delta S^\circ \qquad K = \frac{[\mathrm B]}{[\mathrm A]} = e^{-\Delta G^\circ/RT}`,
+            letters: [['ΔH°', 'heat taken in going from A to B, in kJ/mol (negative: heat given off)'], ['ΔS°', 'gain in room, called entropy, in J/(mol·K)'], ['T', 'temperature, in kelvin'], ['ΔG°', 'what is left once room is counted, in kJ/mol'], ['K', 'balls on B for each ball on A, at balance'], ['R', 'gas constant, 8.314 J/(mol·K)']],
+            use: [
+              'ΔG° below zero makes K larger than 1: more B than A. Zero gives an even split. It never gives all or nothing.',
+              'Raising T makes the room term count more, so the height matters less. If B is lower but has less room, heating sends balls back to A.'
+            ]
+          }
+        },
         eqs: [
           { tex: String.raw`G = H - TS, \qquad dG \le 0 \quad \text{at fixed } T \text{ and } P`,
             note: 'The second law for a flask at fixed temperature and pressure: the Gibbs energy can only fall. Equilibrium is its lowest point.' },

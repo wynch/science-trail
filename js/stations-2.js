@@ -1342,6 +1342,46 @@
         }
       },
       deep: {
+        ladder: {
+          words: [
+            'Each ball sends out rings: crest, dip, crest, dip. Where two sets of rings cross, their heights simply add.',
+            'If a crest always arrives together with a crest, the water heaves up to twice as much. If a crest always arrives with a dip, they cancel and the water stays calm.',
+            'When the balls bob in step, which one happens at a spot depends only on how much farther it is from one ball than from the other. That is why the calm spots stay in place while the rings run through them.'
+          ],
+          numbers: function (p) {
+            var f = PW.plain, lam = PW.round(p.v / p.f, 3), standing = isStanding(p);
+            var out = [(standing ? 'A crest moves at ' : 'A ring moves at ') + f(p.v) + ' m/s, and new ones leave at a rate of ' + f(p.f) + ' per second. So crests are ' + f(p.v) + ' ÷ ' + f(p.f) + ' = ' + f(lam) + ' m apart: that is the wavelength.'];
+            if (standing) {
+              out.push('Here the second wave is the first one coming back from the wall. Calm lines stand half a wavelength apart: ' + f(lam) + ' ÷ 2 = ' + f(lam / 2) + ' m.');
+              return out;
+            }
+            var deg = p.phase || 0, late = (deg % 360) / 360;
+            if (!(p.gap > 0)) {
+              out.push('The balls are in the same place, so every spot is equally far from both.');
+              out.push(late === 0 ? 'Crest meets crest everywhere: the two make one wave of double height.'
+                : deg === 180 ? 'The second ball lags by half a wavelength, so crest meets dip at every spot: the whole tank is calm.'
+                : 'The second ball lags by ' + f(deg) + '°, the same at every spot: the whole tank heaves alike, less than double.');
+              return out;
+            }
+            // Calm where the extra path, in wavelengths, is j + 1/2 + lag; it can never be longer than the gap.
+            var g = p.gap * p.f / p.v, n = 0;
+            for (var j = Math.floor(-g - 2); j <= g + 2; j++) if (Math.abs(j + 0.5 + late) < g - 1e-9) n++;
+            out.push('The balls are ' + f(p.gap) + ' m apart, which is ' + f(p.gap) + ' ÷ ' + f(lam) + ' = about ' + f(g, 2) + ' times the wavelength. No spot can be farther from one ball than from the other by more than that.');
+            if (late > 0) out.push('The second ball lags by ' + f(deg) + '°, which is about ' + f(late, 2) + ' of a wavelength. That moves every calm band sideways.');
+            else out.push('The water is calm where the extra distance is a half, one and a half, two and a half wavelengths, and so on, on either side.');
+            out.push('Calm bands that fit: ' + n + '. A band that leaves by the side of the tank gets no peg on the front edge.');
+            return out;
+          },
+          law: {
+            tex: String.raw`\lambda = \frac{v}{f} \qquad r_1 - r_2 = \left(m + \tfrac12\right)\lambda \;\text{(calm)}`,
+            letters: [['λ', 'wavelength, from crest to crest, in metres'], ['v', 'speed of the wave, in m/s'], ['f', 'rings sent out per second, in Hz'], ['r₁, r₂', 'distances from the spot to each ball, in metres'], ['m', 'any whole number: 0, 1, 2, −1, −2 …']],
+            use: [
+              'This is for two balls that bob in step. Where the distances differ by a whole number of wavelengths, crest meets crest and the water heaves.',
+              'Bob twice as fast at the same wave speed and the wavelength halves, so about twice as many calm bands fit between the same two balls.',
+              'For a wave meeting its own reflection, calm lines stand half a wavelength apart.'
+            ]
+          }
+        },
         hood: {
           model: String.raw`No wave equation is solved on a grid. The surface is the closed-form sum of two circular waves, \(h = A\,[\sin(kr_1 - \omega t)/\sqrt{1 + r_1} + \sin(kr_2 - \omega t + \varphi)/\sqrt{1 + r_2}]\), with \(A = 0.15\) m, \(k = 2\pi f/v\), and \(r_{1,2}\) the distances to sources at \(x = \pm\,\)gap/2, set 2 m behind the centre of an 11 m by 6.5 m tank. Standing view: \(h = 2A\cos(k(x - x_w) - \varphi/2)\,\sin(\varphi/2 - \omega t)\), one wave plus its mirror image in the wall at \(x_w = 5.5\) m.`,
           method: String.raw`The formula is evaluated every frame on a mesh of 91 by 55 points, 0.12 m apart. Time enters only through the phase, which grows by \(2\pi f\,\Delta t\) per frame, so changing the frequency does not make the surface jump. Nothing is integrated, so nothing can go unstable. No random numbers.`,
