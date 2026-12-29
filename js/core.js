@@ -189,8 +189,10 @@
   var LABEL_PX = 64;          // canvas pixels per text line
   var LABEL_BOX = 1.5;        // canvas height / text line height
   var LABEL_PHONE = 1.4;      // how much taller a label is drawn in the phone layout (narrow()): from that far a 0.3 m label is 8 px high
-  var LABEL_PHONE_W = 1;      // and how much wider: not at all. Stations set labels side by side with a few pixels between them
-                              // (island 47's top row); any widening makes them run together. The text reads as a condensed face.
+  // How much wider: as much as taller, so the letters keep their shape, where there is room. Stations set labels
+  // side by side with a few pixels between them (island 47's top row): there fitLabels() narrows the ones that
+  // would run together, down to the width they have on a wide screen.
+  var LABEL_WIDTHS = [1.4, 1.2, 1];
 
   PW.label = function (text, opts) {
     opts = opts || {};
@@ -206,6 +208,7 @@
       map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false
     }), false));
     sprite.renderOrder = 10;
+    sprite._wide = LABEL_WIDTHS[0];
     var font = '600 ' + LABEL_PX + 'px "Space Grotesk", "Inter", system-ui, sans-serif';
     var current = null;
     function draw(str) {
@@ -223,7 +226,7 @@
       ctx.fillText(str, w / 2, hh / 2 + 2);
       tex.needsUpdate = true;
       var k = h * LABEL_BOX, phone = narrow();
-      sprite.scale.set(k * w / hh * (phone ? LABEL_PHONE_W : 1), k * (phone ? LABEL_PHONE : 1), 1);
+      sprite.scale.set(k * w / hh * (phone ? sprite._wide : 1), k * (phone ? LABEL_PHONE : 1), 1);
     }
     sprite.setText = function (str) {
       str = String(str);
@@ -236,6 +239,48 @@
     labels.push(sprite);
     return sprite;
   };
+
+  // Phone layout, a few times a second: gives each label of the visited island the widest of LABEL_WIDTHS that runs
+  // into no neighbour and stays on the screen. The largest text chooses first. A label widens only with room to
+  // spare, so it does not flicker between two widths while the scene moves.
+  var fitV = null;
+  function fitLabels(root) {
+    if (!fitV) fitV = { p: new THREE.Vector3(), s: new THREE.Vector3() };
+    var vw = window.innerWidth || 1, vh = window.innerHeight || 1, list = [], i, j, k;
+    var f = vh / 2 / Math.tan(camera.fov * Math.PI / 360);
+    for (i = 0; i < labels.length; i++) {
+      var s = labels[i], o = s, seen = true;
+      while (o && o !== root) { if (!o.visible) { seen = false; break; } o = o.parent; }
+      if (!seen || !o || !s.material.map || s.material.opacity < 0.05) continue;
+      fitV.p.setFromMatrixPosition(s.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      var z = -fitV.p.z;
+      if (z < 0.5) continue;
+      fitV.s.setFromMatrixScale(s.matrixWorld);
+      var im = s.material.map.image, h = fitV.s.y * f / z, one = fitV.s.x * f / z / s._wide;
+      if (!im || !im.width || h < 1) continue;
+      one *= Math.max(0.2, 1 - 24 / im.width);           // the text, without the margin of its canvas
+      fitV.p.applyMatrix4(camera.projectionMatrix);
+      list.push({ s: s, x: (fitV.p.x + 1) / 2 * vw, y: (1 - fitV.p.y) / 2 * vh, h: h / LABEL_BOX, one: one, c: s.center.x, w: 1 });
+    }
+    list.sort(function (a, b) { return b.h - a.h; });
+    for (i = 0; i < list.length; i++) {
+      var a = list[i];
+      for (j = 0; j < LABEL_WIDTHS.length; j++) {
+        var w = LABEL_WIDTHS[j], gap = w > a.s._wide ? 8 : 3, ok = true;
+        var x0 = a.x - a.one * w * a.c, x1 = x0 + a.one * w;
+        if (w > 1 && (x0 < 2 || x1 > vw - 2)) ok = false;
+        for (k = 0; ok && w > 1 && k < list.length; k++) {
+          var b = list[k];
+          if (b === a || Math.abs(a.y - b.y) > (a.h + b.h) / 2) continue;
+          var bx = b.x - b.one * b.w * b.c;
+          if (x0 < bx + b.one * b.w + gap && x1 > bx - gap) ok = false;
+        }
+        if (ok) break;
+      }
+      a.w = LABEL_WIDTHS[Math.min(j, LABEL_WIDTHS.length - 1)];
+      if (a.w !== a.s._wide) { a.s.scale.x *= a.w / a.s._wide; a.s._wide = a.w; }
+    }
+  }
 
   var arrowGeo = null;
   var HEAD = 0.32;            // cone head length, metres
@@ -2028,7 +2073,7 @@
       // Title signs of the islands within two steps sit large behind the demo and the top bar: show them only from
       // afar. The island just left keeps its sign off until the camera has moved away.
       // On a phone the view is too small for any of them: no signs at all while visiting.
-      if (s.sign) s.sign.on = overview || (!narrow() && d >= 3 && !(n === keepN && now < keepUntil));
+      if (s.sign) s.sign.on = !overview && (!narrow() && d >= 3 && !(n === keepN && now < keepUntil));
       if (s.star) s.star.on = overview && !!stamps[n];
       showProps(s, overview ? s.near : d <= PROP_STEPS);
     }
@@ -2125,9 +2170,11 @@
     var up = narrow() ? 0.7 : 0.78, down = 0.9, vh = window.innerHeight || 0;
     // The bar's height changes with the lens and the width: keep the top island clear of it and of the prompt.
     if (ui.bar && ui.bar.offsetHeight && vh > 0) up = clamp(1 - (ui.bar.offsetHeight + 28) / (vh / 2), 0.45, 0.8);
-    if (narrow() && ui.legend && !ui.legend.hidden && ui.legend.getBoundingClientRect) {
+    if ((narrow() || window.innerWidth <= 900) && ui.legend && !ui.legend.hidden && ui.legend.getBoundingClientRect) {
       var lr = ui.legend.getBoundingClientRect();
-      if (lr.height > 0 && vh > 0) down = clamp(lr.top / (vh / 2) - 1, 0.3, 0.9);
+      var ot = lr.top;
+      if (ui.dailyO && ui.dailyO.offsetHeight && !sideways()) ot = Math.min(ot, ui.dailyO.getBoundingClientRect().top);
+      if (lr.height > 0 && vh > 0) down = clamp(ot / (vh / 2) - 1, 0.3, 0.9);
     }
     var tu = Math.tan(Math.atan(up * th) - OV_PITCH);      // slope of the highest ray that must stay clear
     var td = Math.tan(Math.atan(down * th) + OV_PITCH);    // slope of the lowest, downward
@@ -2152,7 +2199,15 @@
       aspect = Math.max(0.3, (vw - ui.card.offsetWidth) / vh);
       if (ui.bar && ui.bar.offsetHeight) back = clamp(0.92 / (1 - ui.bar.offsetHeight / vh), 1, 1.3);
     }
+    if (graphOver()) back = GRAPH_BACK;
     return clamp(15 * back * Math.max(1, 1.05 / aspect), 6, 40);
+  }
+
+  // Wide screen, graph open: the panel lies over the lower right of the scene. The camera stands a little farther
+  // back and the picture moves up and to the left, so the demo runs in the clear part.
+  var GRAPH_BACK = 1.15, GRAPH_UP = 0.07, GRAPH_LEFT = 0.35;     // times the distance; share of the height; share of the panel's width
+  function graphOver() {
+    return !overview && !narrow() && window.innerWidth > 900 && hasPanel(defs[active]) && graphOpen();
   }
 
   // "Reset view" shows once the visitor has turned or zoomed the camera, and puts it back where the island set it.
@@ -3113,12 +3168,21 @@
     var ring = !overview && grips.hint ? grips.hint : '';       // a grip has just shown for the first time
     var on = overview || !hintDone || !!ring;
     if (on) ui.hint.textContent = ring || hintText();
-    ui.hint.classList.toggle('gone', !on);
+    // Phone, a tab open for reading: only a strip of the scene is left, too thin for a prompt.
+    ui.hint.classList.toggle('gone', !on || (!overview && narrow() && tab !== 'play' && !!ui.card && !ui.card.classList.contains('collapsed')));
     // Under the bar; on a phone while visiting, just above the card, clear of the demo in the middle of the view.
     // A phone on its side has the card beside the scene: the line then rests on the bottom edge.
     var low = narrow() && !overview && ui.card && ui.card.offsetHeight;
-    ui.hint.style.top = low ? 'auto' : ((ui.bar && ui.bar.offsetHeight ? ui.bar.offsetHeight : 74) + 2) + 'px';
-    ui.hint.style.bottom = low ? ((sideways() && !document.body.classList.contains('is-full') ? 0 : ui.card.offsetHeight) + 10) + 'px' : 'auto';
+    var bottom = low ? (sideways() && !document.body.classList.contains('is-full') ? 0 : ui.card.offsetHeight) + 10 : 0;
+    // Wide screen: on the bottom edge, between the card and the graph, away from the titles at the top of a scene.
+    ui.hint.style.left = '';
+    if (!overview && !narrow() && window.innerWidth > 900 && ui.card) {
+      var x0 = ui.card.offsetLeft + ui.card.offsetWidth, x1 = ui.graph && !ui.graph.hidden ? ui.graph.offsetLeft : window.innerWidth;
+      if (x1 - x0 > ui.hint.offsetWidth + 24) { bottom = 16; ui.hint.style.left = (x0 + x1) / 2 + 'px'; }
+      else ui.hint.style.left = (x0 + window.innerWidth) / 2 + 'px';       // no room there: under the bar, clear of the card
+    }
+    ui.hint.style.top = bottom ? 'auto' : ((ui.bar && ui.bar.offsetHeight ? ui.bar.offsetHeight : 74) + 2) + 'px';
+    ui.hint.style.bottom = bottom ? bottom + 'px' : 'auto';
   }
 
   function endHint() {
@@ -3684,15 +3748,167 @@
     var before = mjChain || (MJ.startup && MJ.startup.promise) || Promise.resolve();
     mjChain = before.then(function () { return MJ.typesetPromise([node]); })
       .then(function () {
-        // A formula wider than its box scrolls sideways: the keyboard must be able to reach it (the MathJax menu,
-        // which used to make every formula a tab stop, is off).
-        var boxes = node.querySelectorAll ? node.querySelectorAll('.eq-tex') : [];
-        for (var i = 0; i < boxes.length; i++) {
-          if (boxes[i].scrollWidth > boxes[i].clientWidth + 1) boxes[i].tabIndex = 0;
-          else boxes[i].removeAttribute('tabindex');
-        }
+        return fitEqs(node);
       })
       ['catch'](function (e) { console.warn('[Science Trail] the maths did not render', e); });
+  }
+
+  // ---- display equations that fit their box
+  //
+  // An equation is written as one line of TeX, often several statements with \qquad between them. Each statement is
+  // its own piece and the pieces wrap in the box like words (CSS). A piece still too wide is broken over lines:
+  // first between its clauses, then before its = and ≈ signs, then before its + and − signs. What remains too wide
+  // is drawn smaller, down to EQ_MIN; only past that does it scroll sideways, with a faded edge that says so.
+  var EQ_MIN = 0.72;
+  var TEX_TOKEN = /\\[a-zA-Z]+|\\.|[\s\S]/g;
+  var EQ_ARROWS = /^\\(Rightarrow|Longrightarrow|Longleftrightarrow|iff|quad)$/;
+  var EQ_RELS = /^(=|<|>|\\(approx|simeq|sim|le|ge|lesssim|gtrsim|propto|equiv|to|longrightarrow|rightarrow|xrightarrow|ll|gg|in))$/;
+  var EQ_SUMS = /^(\+|-|\\pm)$/;
+
+  // Calls at(token, index in tex) for every token that stands outside braces, brackets, \left…\right and environments.
+  function texTop(tex, at) {
+    var m, d = 0, prev = '';
+    TEX_TOKEN.lastIndex = 0;
+    while ((m = TEX_TOKEN.exec(tex))) {
+      var t = m[0], sized = /^\\(left|right)$/.test(prev);
+      if (t === '}' || t === '\\right' || t === '\\end' || (!sized && (t === ')' || t === ']'))) d--;
+      else if (d === 0) at(t, m.index, prev);
+      if (t === '{' || t === '\\left' || t === '\\begin' || (!sized && (t === '(' || t === '['))) d++;
+      if (/\S/.test(t)) prev = t;
+    }
+    return d === 0;
+  }
+  // The tex cut before every token that test accepts; null if there is nothing to cut or the brackets do not pair.
+  function texCut(tex, test, first) {
+    var cuts = [0], seenOne = !first;
+    var ok = texTop(tex, function (t, i, before) {
+      if (!test.test(t) || (test === EQ_SUMS && (EQ_RELS.test(before) || EQ_SUMS.test(before))) || !tex.slice(cuts[cuts.length - 1], i).trim()) return;
+      if (seenOne) cuts.push(i); else seenOne = true;
+    });
+    if (!ok || cuts.length < 2) return null;
+    return cuts.map(function (c, i) { return tex.slice(c, cuts[i + 1]).trim(); }).filter(Boolean);
+  }
+  // The statements of an equation, one per piece. An arrow between two of them goes with the second.
+  function eqPieces(tex) {
+    var parts = texCut(tex, /^\\qquad$/) || [tex], out = [], lead = '';
+    parts.forEach(function (p) {
+      p = p.replace(/^(\\qquad\s*)+/, '').replace(/^(\\quad\s*)+/, '').trim();
+      if (!p) return;
+      if (/^(\\[;,: ]|\s)*\\(Longrightarrow|Rightarrow|iff|to)(\\[;,: ]|\s)*$/.test(p)) { lead = p + '\\; '; return; }
+      out.push(lead + p);
+      lead = '';
+    });
+    return out.length ? out : [tex];
+  }
+  function eqBox(cls, tex) {
+    var box = el('div', cls);
+    // Display maths as plain text nodes: readable as raw TeX until MathJax replaces it.
+    eqPieces(String(tex).trim()).forEach(function (p) {
+      var e = el('div', 'eq-piece', '\\[ ' + p + ' \\]');
+      e._tex = p;
+      box.appendChild(e);
+    });
+    return box;
+  }
+  // Ways to break one statement over lines, mildest first.
+  function eqBreaks(tex) {
+    var out = [], pad = '\\\\[5pt] ';
+    function lines(list, lead) { return '\\begin{aligned} & ' + list.join(pad + '& ' + lead) + ' \\end{aligned}'; }
+    var env = /^\\begin\{aligned\}([\s\S]*)\\end\{aligned\}$/.exec(tex);
+    if (env) {
+      // Two equations side by side in each row of the author's own table: one below the other instead.
+      var rows = [];
+      env[1].split(/\\\\(?:\[[^\]]*\])?/).forEach(function (row) {
+        var cells = row.split('&');
+        for (var i = 0; i < cells.length; i += 2) {
+          var l = cells[i].trim(), rr = (cells[i + 1] || '').trim();
+          if (l || rr) rows.push(l + ' & ' + rr.replace(/,$/, ''));
+        }
+      });
+      if (env[1].indexOf('\\begin') < 0) out.push('\\begin{aligned} ' + rows.join(' ' + pad) + ' \\end{aligned}');
+      return out;
+    }
+    var clauses = texCut(tex, EQ_ARROWS);
+    if (clauses) {
+      clauses = clauses.map(function (c) { return c.replace(/^(\\quad\s*)+/, '').trim(); }).filter(Boolean);
+      // An arrow that ends one clause starts the next one.
+      for (var i = clauses.length - 2; i >= 0; i--) {
+        if (/^\\(Longrightarrow|Rightarrow|Longleftrightarrow|iff|xrightarrow\{[^{}]*\})(\\[;,: ]|\s)*$/.test(clauses[i])) clauses.splice(i, 2, clauses[i] + '\\; ' + clauses[i + 1]);
+      }
+      if (clauses.length > 1) out.push(lines(clauses, ''));
+    }
+    var both = (clauses && clauses.length > 1 ? clauses : [tex]);
+    function deeper(test, first, lead) {
+      var all = [], hit = false;
+      both.forEach(function (c) {
+        var p = texCut(c, test, first);
+        if (p) { hit = true; p.forEach(function (x, k) { all.push((k ? lead : '') + x); }); } else all.push(c);
+      });
+      if (hit) { both = all; out.push(lines(all, '')); }
+    }
+    // The first relation stays on the first line with what it defines.
+    deeper(EQ_RELS, true, '\\quad ');
+    deeper(EQ_SUMS, false, '\\qquad {} ');
+    return out;
+  }
+  function eqWidth(tex) {
+    var svg = window.MathJax.tex2svg(tex, { display: true }).querySelector('svg');
+    if (!svg || svg.querySelector('[data-mml-node="merror"]')) return Infinity;
+    return parseFloat(svg.getAttribute('width')) || Infinity;          // ex
+  }
+  function fitEqs(node) {
+    var pieces = node.querySelectorAll ? node.querySelectorAll('.eq-piece') : [], again = [], i;
+    function settle(e) {
+      var m = e.querySelector('mjx-container'), room = e.parentNode.clientWidth - 24;
+      if (!m || room <= 0) return;
+      m.style.fontSize = '';
+      var svg = m.querySelector('svg'), w = svg ? svg.getBoundingClientRect().width : 0;
+      if (w > room) m.style.fontSize = Math.max(EQ_MIN, Math.floor(room / w * 100) / 100) * 100 + '%';
+      // Still wider: it scrolls sideways, and the keyboard must be able to reach it (the MathJax menu, which used to
+      // make every formula a tab stop, is off).
+      var cut = !!svg && svg.getBoundingClientRect().width > room + 1;
+      e.classList.toggle('cut', cut);
+      if (cut) e.tabIndex = 0; else e.removeAttribute('tabindex');
+    }
+    for (i = 0; i < pieces.length; i++) {
+      var e = pieces[i], room = e.parentNode.clientWidth - 24, svg = e.querySelector('mjx-container svg');
+      if (!svg || room <= 0 || !e._tex) continue;
+      e._room = room;
+      var ex = parseFloat(svg.getAttribute('width')), px = svg.getBoundingClientRect().width;
+      var m0 = svg.parentNode, scale = m0.style.fontSize ? parseFloat(m0.style.fontSize) / 100 : 1;
+      if (!(ex > 0) || !(px > 0)) continue;
+      var perEx = px / ex / scale, best = null, bestW = ex;
+      if (ex * perEx * 0.9 > room) {                 // a tenth too wide is only drawn smaller
+        var ways = eqBreaks(e._tex);
+        for (var k = 0; k < ways.length; k++) {
+          var w = eqWidth(ways[k]);
+          if (w < bestW - 0.5) { best = ways[k]; bestW = w; }
+          if (w * perEx * 0.9 <= room) break;
+        }
+      }
+      if (best) {
+        window.MathJax.typesetClear([e]);
+        e.textContent = '\\[ ' + best + ' \\]';
+        again.push(e);
+      } else settle(e);
+    }
+    if (!again.length) return;
+    return window.MathJax.typesetPromise(again).then(function () { again.forEach(settle); });
+  }
+  // The box has another width (a turned phone, a resized window) or shows for the first time: fit the equations again.
+  function refitEqs(node) {
+    if (!node || !mjReady()) return;
+    var stale = [].filter.call(node.querySelectorAll('.eq-piece'), function (e) {
+      var room = e.parentNode.clientWidth - 24;
+      return e._tex && room > 0 && Math.abs((e._room || 0) - room) > 2 && e.querySelector('mjx-container');
+    });
+    if (!stale.length) return;
+    mjChain = (mjChain || Promise.resolve()).then(function () {
+      window.MathJax.typesetClear(stale);
+      stale.forEach(function (e) { e.textContent = '\\[ ' + e._tex + ' \\]'; });
+      return window.MathJax.typesetPromise(stale);
+    }).then(function () { return fitEqs(node); })
+      ['catch'](function (e) { console.warn('[Science Trail] the maths did not fit', e); });
   }
 
   function clearMath(node) {
@@ -3772,8 +3988,7 @@
         var tex = (e !== null && typeof e === 'object') ? e.tex : e;
         if (tex === undefined || tex === null) return;
         var w = el('div', 'eq');
-        // Display maths as a plain text node: readable as raw TeX until MathJax replaces it.
-        w.appendChild(el('div', 'eq-tex', '\\[ ' + String(tex).trim() + ' \\]'));
+        w.appendChild(eqBox('eq-tex', tex));
         if (e && e.note) w.appendChild(el('p', 'eq-note', String(e.note)));
         sec.appendChild(w);
       });
@@ -3968,15 +4183,22 @@
       }
       if (ui.pane[k]) ui.pane[k].hidden = !on;
     });
-    if (ui.card) ui.card.classList.toggle('wide', name === 'theory' || name === 'hood');
+    if (ui.card) {
+      ui.card.classList.toggle('wide', name === 'theory' || name === 'hood');
+      // Phone layout: a tab for reading gets most of the screen and a one-line head (index.html, .card.reading).
+      ui.card.classList.toggle('reading', name !== 'play');
+    }
     if (name === 'theory') renderTheory();
     else if (name === 'try') renderTry();
     else if (name === 'hood') renderHood();
     // If the tab strip is stuck to the top of the card, start the new tab at its beginning.
     if (changed && ui.scroll && ui.tabsMark) {
       var stuckAt = ui.tabsMark.offsetTop + ui.tabsMark.offsetHeight;
-      if (ui.scroll.scrollTop > stuckAt) ui.scroll.scrollTop = stuckAt;
+      if (narrow()) ui.scroll.scrollTop = 0;
+      else if (ui.scroll.scrollTop > stuckAt) ui.scroll.scrollTop = stuckAt;
     }
+    refitEqs(ui.pane[name]);
+    if (changed) { showHint(); setTimeout(showHint, 300); }       // the card's width eases to its new value
     if (focus && ui.tab[name]) ui.tab[name].focus();
     graph.clock = 1;
   }
@@ -4066,6 +4288,8 @@
       ui.btnGraph.setAttribute('aria-label', open ? 'Hide the graph' : 'Show the graph');
       ui.btnGraph.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
+    if (camera && !overview && !viewMoved) goal.dist = fitDist();      // room beside the graph, or the full view again
+    showHint();
     graph.clock = 1;
   }
 
@@ -4244,6 +4468,45 @@
     threadLines.obj.visible = any && !voyage.on;
   }
 
+  // Overview: fifty names at that distance run into each other. The page names the six parts beside the helix, and
+  // one island: the one under the pointer, or else the one being visited.
+  var ovNames = null;
+  function drawOvNames() {
+    if (!ui.ovNames) return;
+    if (!ovNames) {
+      ovNames = { parts: [], one: el('span', 'ov-one'), n: -1, v: new THREE.Vector3(), r: new THREE.Vector3() };
+      PW.parts.forEach(function (p) {
+        var e = el('span', 'ov-part');
+        e.style.color = css(PW.levelColor(p.from));
+        e.appendChild(el('b', '', String(p.id)));
+        e.appendChild(el('span', '', p.name));
+        ui.ovNames.appendChild(e);
+        ovNames.parts.push({ e: e, y: (spot(p.from).y + spot(p.to).y) / 2 + 3 });
+      });
+      ui.ovNames.appendChild(ovNames.one);
+    }
+    var vw = window.innerWidth, vh = window.innerHeight, v = ovNames.v, phone = narrow();
+    camera.updateMatrixWorld();
+    ovNames.r.setFromMatrixColumn(camera.matrixWorld, 0);
+    ovNames.parts.forEach(function (p) {
+      v.copy(ovNames.r).multiplyScalar(RADIUS + 16); v.y += p.y;
+      v.project(camera);
+      var w = p.e.offsetWidth, x = Math.min((v.x + 1) / 2 * vw, vw - w - 12), y = (1 - v.y) / 2 * vh;
+      if (phone) x = 8;                                   // no room beside the helix: along the left edge
+      p.e.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translateY(-50%)';
+      p.e.style.visibility = v.z < 1 && y > 90 && y < vh - 10 ? '' : 'hidden';
+    });
+    var n = hoverN || active, s = spot(n), k = growAt(Math.hypot(s.x - camera.position.x, s.y - camera.position.y, s.z - camera.position.z));
+    if (n !== ovNames.n) {
+      ovNames.n = n;
+      ovNames.one.textContent = trf('{0}  {1}', n, defs[n] ? defs[n].title : 'Island ' + n);
+      ovNames.one.style.borderColor = css(PW.levelColor(n));
+    }
+    v.set(s.x, s.y + 7 * k, s.z).project(camera);
+    var half = ovNames.one.offsetWidth / 2 + 8;
+    ovNames.one.style.transform = 'translate(' + Math.round(clamp((v.x + 1) / 2 * vw, half, vw - half)) + 'px,' + Math.round((1 - v.y) / 2 * vh) + 'px) translate(-50%,-50%)';
+  }
+
   function setHover(n) {
     n = n >= 1 && n <= N ? n : 0;
     if (n === hoverN) return;
@@ -4337,7 +4600,7 @@
           li.appendChild(head);
           if (t.why) li.appendChild(el('span', 'connect-why', t.why));
           // The mapping itself, where the thread states one: display maths under the sentence.
-          if (t.eq) { li.appendChild(el('div', 'eq-tex connect-eq', '\\[ ' + t.eq.trim() + ' \\]')); maths = true; }
+          if (t.eq) { li.appendChild(eqBox('eq-tex connect-eq', t.eq)); maths = true; }
           ul.appendChild(li);
         });
         sec.appendChild(ul);
@@ -6793,6 +7056,8 @@
     var c = node.cloneNode(true), i, e;
     var gone = c.querySelectorAll('[hidden], button, input, select, .sr-only');
     for (i = 0; i < gone.length; i++) if (gone[i].parentNode) gone[i].parentNode.removeChild(gone[i]);
+    var shown = c.querySelectorAll('.eq-tex');            // one equation, however many pieces it is drawn in
+    for (i = 0; i < shown.length; i++) shown[i].textContent = ' ' + tr('equation') + '. ';
     var maths = c.querySelectorAll('mjx-container');
     for (i = 0; i < maths.length; i++) {
       e = maths[i];
@@ -7131,6 +7396,7 @@
     });
     ui.dailyW = $('welcome-daily');
     ui.dailyO = $('ov-daily');
+    ui.ovNames = $('ov-names');
     ui.read = $('btn-read');
     if (ui.read) ui.read.addEventListener('click', readAloud);
     try { if (window.speechSynthesis && window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener('voiceschanged', syncRead); } catch (e) { /* no speech */ }
@@ -7200,7 +7466,11 @@
     if (ui.deeper) ui.deeper.addEventListener('click', function () { setDeeper(deeper !== active); });
     // Phone: About, Map and Overview sit behind one Menu button.
     if (ui.menu) ui.menu.addEventListener('click', function () { setMenu(!menuOpen); });
-    if (ui.barBtns) ui.barBtns.addEventListener('click', function () { setMenu(false); });
+    // The language list closes the menu once a language is picked, not on the click that opens the list.
+    if (ui.barBtns) {
+      ui.barBtns.addEventListener('click', function (e) { if (!e.target.closest('select')) setMenu(false); });
+      ui.barBtns.addEventListener('change', function () { setMenu(false); });
+    }
     document.addEventListener('pointerdown', function (e) {
       if (menuOpen && ui.barBtns && !ui.barBtns.contains(e.target) && e.target !== ui.menu) setMenu(false);
     });
@@ -7329,7 +7599,7 @@
       var t = e.target, tag = t && t.tagName;
       var inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!(t && t.isContentEditable);
       if (k === 'Escape') {
-        if (menuOpen) { setMenu(false); e.preventDefault(); }
+        if (menuOpen) { setMenu(false); if (ui.menu) ui.menu.focus(); e.preventDefault(); }
         else if (mapOpen) { setMap(false); e.preventDefault(); }
         else if (inField && t.blur) t.blur();
         return;
@@ -8080,6 +8350,7 @@
     renderStrip();
     showActiveDot();   // the strip's width changed, so the active step may have left its view
     showHint();        // the bar may have changed height
+    refitEqs(ui.pane[tab]);
     if (narrow() !== wasNarrow) {
       wasNarrow = narrow();
       applyVisibility();                                  // a phone hides the neighbours' signs
@@ -8087,7 +8358,7 @@
     }
   }
 
-  var wasNarrow = false;
+  var wasNarrow = false, labelClock = 0;
   var stepCost = 0, stepCostFor = 0;   // ms per station step, and the station it was measured on
   function frame(now) {
     requestAnimationFrame(frame);
@@ -8167,10 +8438,13 @@
       var barH = ui.bar ? ui.bar.offsetHeight - 14 : 70;
       shiftGoal = clamp(((wide && !full ? 0 : ui.card.offsetHeight) - barH) / (vh || 1), -0.3, 0.55) * Math.tan(camera.fov * DEG / 2);
     }
+    var beside = graphOver();
+    if (beside) shiftGoal = 2 * GRAPH_UP * Math.tan(camera.fov * DEG / 2);
     shift += (shiftGoal - shift) * a;
     // On wide screens the card hides the left of the view: slide the picture right by half the card width (CSS px).
     // A phone on its side has the card column on the right: slide the picture left by half of it.
     var sideGoal = (!phone && !overview && !collapsed && ui.card) ? (ui.card.offsetWidth + 24) / 2 : 0;
+    if (beside && ui.graph) sideGoal -= ui.graph.offsetWidth * GRAPH_LEFT / 2 * clamp((vw - ui.card.offsetWidth - 600) / 300, 0, 1);      // no room to the left on a small window
     if (wide && !full && !overview && ui.card) sideGoal = -ui.card.offsetWidth / 2;
     side += (sideGoal - side) * a;
     if (Math.abs(side) > 0.5) camera.setViewOffset(vw, vh, -side, 0, vw, vh);
@@ -8184,7 +8458,12 @@
     }
 
     if (skyRig) skyRig.position.copy(camera.position);
-    if (scenery) sceneryCall('update', [real, tWorld, camera]);
+    if (overview) drawOvNames();
+    else if (phone && built[active]) {
+      labelClock += real;
+      if (labelClock >= 0.3) { labelClock = 0; fitLabels(islands[active].group); }
+    }
+    if (scenery) sceneryCall('update', [real, tWorld, camera, overview]);
 
     if (overview) {
       lodClock += real;

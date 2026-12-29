@@ -695,14 +695,25 @@
       tint.setHex(shade(tone(near && near.part, 'rock', 0x1b2138), 1, 0.12 + r() * 0.1));
       mesh.setColorAt(i, tint);
     }
-    function place(time, dt) {
+    // While an island is visited, the rocks behind it shrink away: they passed behind the labels and read as data.
+    // A rock counts as behind when it lies within CLEAR of the line of sight, at any distance.
+    var hide = new Float32Array(N), CLEAR = Math.cos(27 * Math.PI / 180), dir = new THREE.Vector3();
+    function place(time, dt, camera, overview) {
+      if (camera) camera.getWorldDirection(dir);
+      var ease = 1 - Math.exp(-dt * 2.5);
       for (var n = 0; n < N; n++) {
         var q = n * 3;
+        if (camera) {
+          _v.set(pos[q], pos[q + 1], pos[q + 2]).sub(camera.position);
+          var far = _v.length();
+          var want = !overview && _v.dot(dir) > CLEAR * far ? 1 : 0;
+          hide[n] = reduce ? want : hide[n] + (want - hide[n]) * ease;
+        }
         ang[n] += spd[n] * dt;
         _v.set(axis[q], axis[q + 1], axis[q + 2]);
         _q.setFromAxisAngle(_v, ang[n]);
         _v.set(pos[q], pos[q + 1] + Math.sin(time * 0.25 + n) * 0.35, pos[q + 2]);
-        _s.set(scl[q], scl[q + 1], scl[q + 2]);
+        _s.set(scl[q], scl[q + 1], scl[q + 2]).multiplyScalar(Math.max(1 - hide[n], 0.0001));
         _m.compose(_v, _q, _s);
         mesh.setMatrixAt(n, _m);
       }
@@ -712,7 +723,7 @@
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;                             // instances span the whole helix
     scene.add(mesh);
-    addTicker('rocks', function (dt, time) { if (!reduce) place(time, dt); });
+    addTicker('rocks', function (dt, time, camera, altNow, overview) { place(reduce ? 0 : time, reduce ? 0 : dt, camera, overview); });
   }
 
   function buildMotes(scene, islands) {
@@ -882,10 +893,9 @@
 
   function buildMarkers(scene, info, byN, R) {
     var parts = info.parts || PW.parts || [];
-    var lim = R + 42;
     var inner = new THREE.TorusGeometry(4.6, 0.09, 8, 64);
     var outer = new THREE.TorusGeometry(6.4, 0.035, 6, 72);
-    var spin = [], signs = [];
+    var spin = [];                                          // the page names the parts in the overview
     parts.forEach(function (p, i) {
       guard('part marker ' + (i + 1), function () {
         var isl = byN[p.from];
@@ -903,21 +913,10 @@
         holder.add(b);
         grp.add(holder);
         spin.push(holder);
-        var num = (typeof p.id === 'number') ? p.id : i + 1;
-        if (typeof PW.label === 'function') {
-          var lab = PW.label(typeof PW.trf === 'function' ? PW.trf('Part {0} · {1}', num, p.name) : 'Part ' + num + ' · ' + p.name, { h: 1.3, color: css(hex) });
-          lab.material.depthTest = true;                    // demos in front must hide it
-          lab.position.set(0, 3, 0);
-          grp.add(lab);
-          signs.push(lab);
-        }
         scene.add(grp);
       });
     });
     addTicker('part markers', function (dt, clockT, camera) {
-      // Station cameras sit within R + 40 m of the axis; the signs would show through the demos, so only the overview sees them.
-      var far = (camera.position.x * camera.position.x + camera.position.z * camera.position.z) > lim * lim;
-      for (var s = 0; s < signs.length; s++) signs[s].visible = far;
       if (reduce) return;
       for (var i = 0; i < spin.length; i++) spin[i].rotation.y += dt * (i % 2 ? -0.16 : 0.16);
     });
@@ -2069,7 +2068,7 @@
     guard('part markers', function () { buildMarkers(trail, info, byN, R); });
   }
 
-  function update(dt, t, camera) {
+  function update(dt, t, camera, overview) {
     if (!U || !camera) return;
     if (!(dt > 0)) dt = 0; else if (dt > 0.1) dt = 0.1;
     clock += dt * (reduce ? 0.12 : 1);
@@ -2087,7 +2086,7 @@
     for (var i = 0; i < tickers.length; i++) {
       var tk = tickers[i];
       if (tk.dead) continue;
-      try { tk.fn(dt, clock, camera, alt); } catch (e) {
+      try { tk.fn(dt, clock, camera, alt, !!overview); } catch (e) {
         tk.dead = true;
         console.error(TAG + tk.name + ' update failed', e);
       }

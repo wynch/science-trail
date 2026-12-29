@@ -81,14 +81,20 @@ button, select { font: inherit; color: inherit; }
 .skip:focus { transform: none; }
 .brand { flex: 0 0 auto; margin: 0; font-family: var(--font-head); font-weight: 700; font-size: 1.125rem; letter-spacing: 0.01em; white-space: nowrap; }
 .bar-btns { flex: 0 0 auto; display: flex; gap: 8px; }
-/* The voyage switch (a prototype) hangs under the bar, so the island strip keeps its room. On a phone it is in the Menu. */
-#btn-voyage { position: fixed; right: var(--pad-r); top: calc(4rem + env(safe-area-inset-top, 0px)); z-index: 3; }
+/* About, Log, Voyage and the language hang behind Menu, so the bar and the scene keep their room. */
+#btn-menu { flex: 0 0 auto; }
+.bar-more {
+  display: none; position: absolute; z-index: 4; right: var(--pad-r); top: calc(3.75rem + env(safe-area-inset-top, 0px));
+  flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; border-radius: 14px;
+  background: var(--panel-solid); border: 1px solid var(--panel-line);
+}
+.bar.menu-open .bar-more { display: flex; }
+.bar.menu-open { z-index: 5; }      /* over the card, which is tall while a tab is being read */
 body.is-overview #btn-voyage { display: none; }
-/* The language switch hangs under the voyage switch; on a phone it is in the Menu, and the welcome panel has its own. */
+/* The language switch is in the Menu; the welcome panel has its own. */
 .lang-pick {
-  position: fixed; right: var(--pad-r); top: calc(6.625rem + env(safe-area-inset-top, 0px)); z-index: 3;
   font: inherit; font-size: 0.8125rem; color: var(--text); background: var(--btn); border: 1px solid var(--panel-line);
-  border-radius: 999px; padding: 5px 10px; cursor: pointer;
+  border-radius: 999px; padding: 7px 12px; cursor: pointer;
 }
 .lang-pick:hover { background: var(--btn-hover); }
 .welcome-langs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
@@ -429,7 +435,7 @@ body.is-overview .card { display: none; }
 .tool-cell { width: 1.625rem; height: 1.625rem; padding: 0; border-radius: 6px; border: 1px dashed var(--panel-line); background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 0.625rem; cursor: pointer; }
 .tool-cell.on { border: 1px solid var(--c, var(--text)); background: var(--row); color: var(--text); }
 /* The camera without a pointer: six quiet buttons, with "Reset view" under them once the view has moved. */
-.cam { position: fixed; z-index: 2; right: var(--pad-r); top: calc(9.375rem + env(safe-area-inset-top, 0px)); display: grid; grid-template-columns: repeat(3, auto); gap: 4px; justify-items: stretch; }
+.cam { position: fixed; z-index: 2; right: var(--pad-r); top: calc(4.5rem + env(safe-area-inset-top, 0px)); display: grid; grid-template-columns: repeat(3, auto); gap: 4px; justify-items: stretch; }
 .cam-btn {
   min-width: 1.75rem; height: 1.75rem; padding: 0; border-radius: 8px; border: 1px solid var(--panel-line); background: rgba(14, 20, 48, 0.82);
   font-family: var(--font-mono); font-size: 0.875rem; line-height: 1; color: var(--text); cursor: pointer; opacity: 0.5; transition: opacity 0.2s;
@@ -530,8 +536,14 @@ body.is-overview .card { display: none; }
 .eq { margin: 0 0 12px; }
 .eq-tex {
   padding: 10px 12px; border-radius: 10px; background: var(--well); border: 1px solid var(--panel-line);
-  overflow-x: auto; overflow-y: hidden;
+  /* The statements of one equation wrap like words; js/core.js (fitEqs) breaks or shrinks one that is still too wide. */
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 2.5em;
   font-family: var(--font-mono); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.eq-piece { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.eq-piece.cut {
+  overflow-x: auto; overflow-y: hidden; padding-right: 18px;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 28px); mask-image: linear-gradient(to left, transparent, #000 28px);
 }
 .eq-note { margin: 5px 2px 0; font-size: 0.8125rem; color: var(--muted); }
 .steps, .facts { margin: 0; padding-left: 22px; }
@@ -541,6 +553,7 @@ body.is-overview .card { display: none; }
 .refs { margin: 0; padding: 0; list-style: none; font-size: 0.8125rem; color: var(--muted); }
 .refs li { margin: 0 0 4px; }
 mjx-container { color: inherit; max-width: 100%; }
+.eq-piece mjx-container { max-width: none; }
 mjx-container:not([display="true"]) > svg { max-width: 100%; height: auto; }
 .eq-tex mjx-container { margin: 0 !important; white-space: nowrap; }
 .try-intro { margin: 0 0 10px; font-size: 0.8125rem; color: var(--muted); }
@@ -670,7 +683,7 @@ body.is-overview .graph { display: none; }
 .map-seen.stamp, .map-stamps { color: var(--stamp); }
 .map-stamps { flex: 1 1 auto; font-size: 0.8125rem; font-weight: 500; }
 .welcome-stamps { margin: 0 !important; font-size: 0.8125rem; color: var(--stamp); }
-#btn-menu, #btn-tour { display: none; }
+#btn-tour { display: none; }
 .map-part-title { flex: 1 1 auto; }
 .map-row {
   display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; margin: 0;
@@ -716,12 +729,19 @@ body.is-overview .graph { display: none; }
 .welcome-daily .daily-text, .daily-ov .daily-text { color: var(--text); font-weight: 600; }
 .welcome-daily .btn, .daily-ov .btn { margin-left: 4px; }
 .daily-ov {
-  position: fixed; z-index: 3; left: 50%; top: 124px; transform: translateX(-50%); display: none;
-  width: max-content; max-width: min(560px, calc(100% - 32px)); margin: 0; padding: 8px 12px;
+  position: fixed; z-index: 3; right: var(--pad-r); bottom: max(16px, env(safe-area-inset-bottom, 0px)); display: none;
+  width: max-content; max-width: min(400px, calc(100% - 32px)); margin: 0; padding: 8px 12px;
   font-size: 0.8125rem; color: var(--muted); background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px;
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
 body.is-overview .daily-ov:not([hidden]) { display: block; }
+/* Overview: the names of the six parts beside the helix, and of one island. The script places them. */
+.ov-names { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; display: none; }
+body.is-overview .ov-names { display: block; }
+.ov-part, .ov-one { position: absolute; left: 0; top: 0; white-space: nowrap; font-family: var(--font-head); font-weight: 600; }
+.ov-part { font-size: 1.0625rem; text-shadow: 0 1px 6px rgba(5, 8, 20, 0.95), 0 0 2px rgba(5, 8, 20, 0.95); }
+.ov-part b { display: inline-block; margin-right: 0.5em; font-family: var(--font-mono); font-weight: 500; opacity: 0.8; }
+.ov-one { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--panel-line); background: rgba(14, 20, 48, 0.9); font-size: 0.875rem; }
 .welcome-offline { margin: 10px 0 0 !important; font-size: 0.8125rem; color: var(--muted); }
 .welcome-offline .btn { margin-right: 6px; }
 .lens-choices { display: grid; gap: 8px; margin: 14px 0 16px; }
@@ -772,6 +792,13 @@ kbd {
   .lchip { align-items: center; }
 }
 @media (max-width: 900px) {
+  /* Overview: the themes in one row that scrolls sideways, today's island in one line above it. */
+  .legend { left: 0; right: 0; bottom: 0; max-width: none; flex-wrap: nowrap; overflow-x: auto; border-radius: 0; border-width: 1px 0 0; padding: 8px var(--pad-r) max(8px, env(safe-area-inset-bottom, 0px)) var(--pad-l); }
+  .legend > *, .legend-name { flex: 0 0 auto; }
+  .daily-ov { bottom: 5rem; }
+  body.is-overview[data-lens="explore"] .daily-ov { bottom: max(12px, env(safe-area-inset-bottom, 0px)); }
+  body.is-overview .daily-ov:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .daily-ov .daily-task { display: none; }
   /* The strip gets a row of its own under the buttons. */
   .bar { flex-wrap: wrap; gap: 6px 8px; padding-bottom: 12px; }
   .brand { flex: 1 1 auto; }
@@ -783,7 +810,8 @@ kbd {
   /* Not enough width for the card and the graph side by side: the graph moves up under the bar. */
   .card, .card.wide { width: min(22.5rem, calc(50% - 16px)); max-height: calc(100% - 8.875rem); }
   .graph { bottom: auto; top: calc(7.75rem + env(safe-area-inset-top, 0px)); width: min(320px, calc(50% - 24px)); }
-  .cam { right: calc(var(--pad-r) + min(320px, 50% - 24px) + 8px); }
+  .cam { top: calc(9.375rem + env(safe-area-inset-top, 0px)); right: calc(var(--pad-r) + min(320px, 50% - 24px) + 8px); }
+  body.is-overview .cam { right: var(--pad-r); }
   .graph canvas { height: 170px; }
 }
 /* Phone layout: a narrow screen, or a phone on its side (short and wide). js/core.js asks the same question in narrow(). */
@@ -803,8 +831,8 @@ kbd {
   .bar.menu-open .bar-btns { display: flex; }
   .bar-btns .btn { padding: 9px 22px; font-size: 0.875rem; }
   #btn-tour { display: inline-block; }
-  #btn-voyage { position: static; }
-  .lang-pick { position: static; padding: 9px 14px; font-size: 0.875rem; }
+  .bar-more, .bar.menu-open .bar-more { display: contents; }
+  .lang-pick { padding: 9px 14px; font-size: 0.875rem; }
   .dot { width: 1.875rem; height: 1.875rem; font-size: 0.75rem; }
   /* The camera buttons fold into one button, so they do not lie over the demo; "Reset view" stays under it. */
   .trail { flex: 1 1 calc(100% - 3.5rem); min-width: 0; }
@@ -829,6 +857,21 @@ kbd {
   #tabs-mark { height: 10px; }
   .tabs { top: -10px; margin: 0 calc(-1 * var(--pad-r)) 0 calc(-1 * var(--pad-l)); padding: 5px var(--pad-r) 5px var(--pad-l); }
   .tab { padding: 8px; }
+  /* Theory, Try it and Under the hood are for reading: most of the screen, and a head of one line. */
+  .card.reading:not(.collapsed) { max-height: 74%; }
+  .card.reading:not(.collapsed) #card-hook, .card.reading:not(.collapsed) #card-tagline, .card.reading:not(.collapsed) #card-law,
+  .card.reading:not(.collapsed) #task-chip, .card.reading:not(.collapsed) .card-head .step { display: none; }
+  .card.reading:not(.collapsed) .card-head { float: right; margin: -4px 0 0 10px; }     /* the title takes what the buttons leave */
+  .card.reading:not(.collapsed) h1 {
+    min-height: max(var(--tap, 0px), 1.75rem); line-height: max(var(--tap, 0px), 1.75rem); margin: -4px 0 0;
+    font-size: 1.0625rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+  .card.reading:not(.collapsed) #tabs-mark { height: 4px; }
+  /* Study: the question says what the island is about; the short line under it would push the tabs off the card. */
+  .card[data-lens="study"] .hook:not([hidden]) + .tagline { display: none; }
+  .daily-ov { left: var(--pad-l); right: var(--pad-r); width: auto; max-width: none; }
+  .ov-part { font-size: 0.75rem; }
+  .ov-one { font-size: 0.8125rem; }
   .map { width: 100%; border-left: 0; }
   .welcome { padding: 18px 16px 14px; }
   .welcome h2 { font-size: 1.375rem; }
@@ -869,6 +912,7 @@ kbd {
     left: auto; right: 0; top: 0; bottom: 0; width: var(--col); max-height: none;
     border-radius: 16px 0 0 16px; border: 0; border-left: 1px solid var(--panel-line);
   }
+  .card.reading:not(.collapsed) { max-height: none; }
   .card.collapsed { top: auto; max-height: 100%; border-top: 1px solid var(--panel-line); border-radius: 16px 0 0 0; }
   .card-scroll { padding: calc(10px + env(safe-area-inset-top, 0px)) var(--pad-r) 12px var(--card-pad); }
   .card-nav { padding: 8px var(--pad-r) max(8px, env(safe-area-inset-bottom, 0px)) var(--card-pad); }
@@ -882,8 +926,7 @@ kbd {
      the camera button moves up under the bar. */
   body.is-overview .cam { left: auto; right: var(--pad-r); bottom: auto; top: calc(4.5rem + env(safe-area-inset-top, 0px)); }
   body.is-overview .cam-grid { left: auto; right: 0; bottom: auto; top: calc(100% + 6px); }
-  .daily-ov { left: auto; right: var(--pad-r); top: auto; bottom: max(8px, env(safe-area-inset-bottom, 0px)); transform: none; max-width: 46%; }
-  .legend { max-width: 50%; }
+  .daily-ov { left: auto; max-width: 34%; }
 }
 @keyframes arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .card.arrive, .graph.arrive { animation: arrive 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
@@ -1015,10 +1058,10 @@ body.is-full .full-btn .full-out { display: inline; }
   </div>
   <button class="btn" id="btn-menu" type="button" aria-expanded="false" aria-controls="bar-btns">Menu</button>
   <div class="bar-btns" id="bar-btns">
+    <!-- Behind Menu on a wide screen; on a phone every button here is. -->
+    <div class="bar-more" id="bar-more">
     <button class="btn" id="btn-about" type="button" aria-haspopup="dialog">About</button>
-    <button class="btn" id="btn-map" type="button" aria-expanded="false" aria-controls="map">Map</button>
     <button class="btn" id="btn-log" type="button" aria-expanded="false" aria-controls="map">Log</button>
-    <button class="btn" id="btn-overview" type="button" aria-pressed="false">Overview</button>
     <button class="btn" id="btn-voyage" type="button" aria-pressed="false" title="Stay where you are: the islands come to you">Voyage</button>
     <select class="lang-pick" id="lang-pick" aria-label="Language">
       <option value="en" translate="no">English</option>
@@ -1026,6 +1069,9 @@ body.is-full .full-btn .full-out { display: inline; }
       <option value="es" translate="no">Español</option>
       <option value="pt" translate="no">Português</option>
     </select>
+    </div>
+    <button class="btn" id="btn-map" type="button" aria-expanded="false" aria-controls="map">Map</button>
+    <button class="btn" id="btn-overview" type="button" aria-pressed="false">Overview</button>
     <button class="btn" id="btn-tour" type="button" hidden>See all 50</button>
   </div>
   <!-- The camera buttons. On a wide screen they float at the right of the scene; in the phone layout they fold
@@ -1137,6 +1183,7 @@ body.is-full .full-btn .full-out { display: inline; }
 
 <nav class="legend" id="legend" aria-label="Thread themes" hidden></nav>
 <p class="daily-ov" id="ov-daily" hidden></p>
+<div class="ov-names" id="ov-names" aria-hidden="true"></div>
 
 <section class="graph" id="graph" aria-labelledby="graph-title" hidden>
   <div class="graph-head">

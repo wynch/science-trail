@@ -6,7 +6,7 @@
 // the page sends one when the visitor presses "Use without internet" (js/core.js, saveOffline).
 //
 // VERSION changes only when this file's own behaviour changes: a publish does not need to touch it.
-var VERSION = 'v1';
+var VERSION = 'v2';
 var CACHE = 'science-trail-' + VERSION;
 
 self.addEventListener('install', function () { self.skipWaiting(); });
