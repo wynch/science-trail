@@ -19,13 +19,15 @@
   };
 
   // tone: the colour of the flat top and of the rock under it, so each part reads as its own place.
+  // look: which set of props and tints js/scenery.js gives the part's islands; the first two parts share one.
   PW.parts = [
-    { id: 1, name: 'Foundations', from: 1, to: 12, tone: { top: 0x2a3350, rock: 0x1b2138 } },
-    { id: 2, name: 'Classical machinery', from: 13, to: 18, tone: { top: 0x4b4038, rock: 0x2c221c } },
-    { id: 3, name: 'Fields and spacetime', from: 19, to: 22, tone: { top: 0x1a4a52, rock: 0x0f2b33 } },
-    { id: 4, name: 'Quantum and cosmos', from: 23, to: 28, tone: { top: 0x241a44, rock: 0x130d2a } },
-    { id: 5, name: 'Chemistry', from: 29, to: 38, tone: { top: 0x163e22, rock: 0x582612 } },    // bottle-glass green on copper
-    { id: 6, name: 'Life', from: 39, to: 50, tone: { top: 0x07304e, rock: 0x86382f } }          // lagoon blue on coral rock
+    { id: 1, look: 1, name: 'Motion and energy', from: 1, to: 6, tone: { top: 0x2a3350, rock: 0x1b2138 } },
+    { id: 2, look: 1, name: 'Waves, heat and light', from: 7, to: 12, tone: { top: 0x24405a, rock: 0x172a3f } },
+    { id: 3, look: 2, name: 'Classical machinery', from: 13, to: 18, tone: { top: 0x4b4038, rock: 0x2c221c } },
+    { id: 4, look: 3, name: 'Fields and spacetime', from: 19, to: 22, tone: { top: 0x1a4a52, rock: 0x0f2b33 } },
+    { id: 5, look: 4, name: 'Quantum and cosmos', from: 23, to: 28, tone: { top: 0x241a44, rock: 0x130d2a } },
+    { id: 6, look: 5, name: 'Chemistry', from: 29, to: 38, tone: { top: 0x163e22, rock: 0x582612 } },    // bottle-glass green on copper
+    { id: 7, look: 6, name: 'Life', from: 39, to: 50, tone: { top: 0x07304e, rock: 0x86382f } }          // lagoon blue on coral rock
   ];
 
   // The short tour: the islands a newcomer in Explore is led along. A later file may set its own list.
@@ -50,7 +52,7 @@
     ['js/stations-14.js', 45, 47],
     ['js/stations-15.js', 48, 50]
   ];
-  PW.tour = [3, 4, 5, 6, 7, 8, 10, 14, 22, 28, 30, 33, 42, 46, 47, 48, 49];
+  PW.tour = [3, 4, 5, 6, 7, 8, 10, 12, 14, 22, 28, 30, 33, 42, 46, 47, 48, 49];
 
   var RAMP = [PW.C.amber, PW.C.coral, PW.C.violet, PW.C.sky, PW.C.mint];
 
@@ -4555,7 +4557,7 @@
     threadLines.obj.visible = any && !voyage.on;
   }
 
-  // Overview: fifty names at that distance run into each other. The page names the six parts beside the helix, and
+  // Overview: fifty names at that distance run into each other. The page names the parts beside the helix, and
   // one island: the one under the pointer, or else the one being visited.
   var ovNames = null;
   function drawOvNames() {
@@ -4957,7 +4959,7 @@
   var askFor = 0;             // the island on arriving at which a question was last looked for
   var partNote = null;        // { part, at }: the part just finished, noted on the first island after it
   var PARTS_STORE = 'science-trail-parts';
-  var partsNoted = {};
+  var partsNoted = {};        // first island of a part -> 1 (never the part's number: parts may be split)
 
   function recallNow() { return Date.now() + recallShift; }
   function saveRecall() { storeSet(RECALL_STORE, JSON.stringify(recall)); }
@@ -5101,12 +5103,12 @@
   // ---- the part just finished: one line on the first island after it, leading to the log
   function notePart(from, to) {
     var a = partOf(from), b = partOf(to);
-    if (a === b || to < from || partsNoted[a.id] || testing) return;
+    if (a === b || to < from || partsNoted[a.from] || testing) return;
     var found = 0;
     for (var n = a.from; n <= partEnd(PW.parts.indexOf(a)); n++) found += foundOn(n);
     if (!found) return;
     partNote = { part: a, at: to, found: found };
-    partsNoted[a.id] = 1;
+    partsNoted[a.from] = 1;
     storeSet(PARTS_STORE, JSON.stringify(partsNoted));
   }
 

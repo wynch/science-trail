@@ -15,38 +15,39 @@
   var PW = window.PW = window.PW || {};
 
   var links = [
-    // Part 1, Foundations
+    // Part 1, Motion and energy
     [1, 2, ['cartSteady', 'block'], ['stop', 'jack']],                       // the steady cart becomes the block on the table
     [2, 3, ['block', 'shot'], ['jack', 'barrel']],                           // the block becomes the shot
     [3, 4, ['shot', 'bob'], ['peak', 'heightBar'], ['barrel', 'beam']],      // the shot becomes the pendulum bob
     [4, 5, ['bob', 'cartA'], ['heightBar', 'cartB']],                        // the bob becomes a cart
     [5, 6, ['cartA', 'star'], ['cartB', 'planet'], ['cm', 'nearest']],       // two carts become star and planet
+    // Part 2, Waves, heat and light
     [6, 7, ['star', 'srcA'], ['planet', 'srcB']],                            // star and planet become two wave sources
     [7, 8, ['srcA', 'bulb'], ['srcB', 'gauge'], ['basin', 'chamber'], ['paddle', 'piston']],
     [8, 9, ['bulb', 'chargeL'], ['gauge', 'chargeR']],                       // hot and cold become plus and minus
     [9, 10, ['chargeR', 'glass'], ['chargeL', 'lamp']],
     [10, 11, ['glass', 'clockL'], ['lamp', 'clockR'], ['pulse', 'pulseL']],  // the glass block becomes a light clock
     [11, 12, ['clockL', 'slitWall'], ['clockR', 'source'], ['pulseL', 'screen']],
-    // Part 2, Classical machinery
+    // Part 3, Classical machinery
     [12, 13, ['source', 'ballReal'], ['slitWall', 'ballTrial'], ['screen', 'gauge']],
     [13, 14, ['ballTrial', 'bobA'], ['ballReal', 'bobB'], ['gauge', 'base']],
     [14, 15, ['bobA', 'massA'], ['bobB', 'massB'], ['base', 'wallL']],       // two bobs become two masses on the chain
     [15, 16, ['massA', 'top'], ['wallL', 'stand'], ['wallR', 'foot']],
     [16, 17, ['top', 'cylinder'], ['stand', 'motor']],                       // the top becomes the spinning cylinder
     [17, 18, ['cylinder', 'board'], ['stagnation', 'bulb'], ['motor', 'needle']],
-    // Part 3, Fields and spacetime
+    // Part 4, Fields and spacetime
     [18, 19, ['bulb', 'plus'], ['board', 'minus'], ['needle', 'rod']],
     [19, 20, ['plus', 'k0Mark'], ['minus', 'dxBar'], ['rod', 'shelf']],
     [20, 21, ['shelf', 'board'], ['k0Mark', 'eventC'], ['dxBar', 'eventA']],
     [21, 22, ['eventC', 'hole'], ['eventA', 'planet'], ['eventA', 'photon'], ['board', 'hoop']],   // an event becomes the black hole
-    // Part 4, Quantum and cosmos
+    // Part 5, Quantum and cosmos
     [22, 23, ['hole', 'barrier'], ['hoop', 'rail'], ['planet', 'wallR'], ['photon', 'wallR']],
     [23, 24, ['barrier', 'nucleus'], ['rail', 'scaleBar'], ['wallL', 'ring']],
     [24, 25, ['nucleus', 'spinTip'], ['scaleBar', 'magnet'], ['ring', 'oven']],
     [25, 26, ['spinTip', 'source'], ['magnet', 'alice'], ['oven', 'bob']],
     [26, 27, ['alice', 'thermometer'], ['bob', 'upright'], ['source', 'muMarker']],
     [27, 28, ['thermometer', 'timeline'], ['muMarker', 'todayTick'], ['fermiLevel', 'playhead'], ['upright', 'playhead']],
-    // Part 5, Chemistry
+    // Part 6, Chemistry
     [28, 29, ['playhead', 'pin'], ['timeline', 'board'], ['todayTick', 'dish']],
     [29, 30, ['pin', 'frame'], ['dish', 'nucleus'], ['board', 'shell']],
     [30, 31, ['nucleus', 'protonA'], ['shell', 'protonB'], ['frame', 'moPanel']],  // one atom becomes two protons
@@ -57,7 +58,7 @@
     [35, 36, ['bulb', 'liquid'], ['ridge', 'meter'], ['bulb', 'zinc']],
     [36, 37, ['liquid', 'bead'], ['acidBar', 'needle'], ['meter', 'dial'], ['zinc', 'needle'], ['copper', 'ring']],
     [37, 38, ['bead', 'endBall'], ['dial', 'clamp'], ['needle', 'block'], ['ring', 'coil']],
-    // Part 6, Life
+    // Part 7, Life
     [38, 39, ['endBall', 'headDot'], ['block', 'aggBar'], ['coil', 'water']],
     [39, 40, ['tailDot', 'hDot'], ['headDot', 'pDot'], ['water', 'board']],   // like stays like: the water-avoiding tail becomes the H bead, the head the P bead
     [40, 41, ['hDot', 'enzymeDot'], ['tempBar', 'rateBar'], ['board', 'feedPipe']],
@@ -73,7 +74,8 @@
     // The short tour's jumps
     [3, 5, ['shot', 'cartA'], ['peak', 'barA']],                             // the cannonball becomes the amber cart
     [8, 10, ['chamber', 'glass'], ['bulb', 'pulse'], ['piston', 'lamp']],    // the gas box becomes the glass block
-    [10, 14, ['pulse', 'bobA'], ['lamp', 'bobB'], ['glass', 'base']],
+    [10, 12, ['lamp', 'source'], ['glass', 'slitWall'], ['pulse', 'screen']],  // the lamp becomes the particle source
+    [12, 14, ['source', 'bobA'], ['screen', 'bobB'], ['slitWall', 'base']],
     [14, 22, ['bobB', 'planet'], ['bobA', 'hole'], ['bobA', 'photon'], ['base', 'hoop']],
     [22, 28, ['planet', 'playhead'], ['photon', 'playhead'], ['hole', 'horizon'], ['hoop', 'timeline']],
     [28, 30, ['playhead', 'nucleus'], ['horizon', 'shell'], ['timeline', 'frame']],

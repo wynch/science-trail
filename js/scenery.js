@@ -1159,11 +1159,11 @@
   }
 
   function partId(n, part) {
-    var id = Number((part && typeof part === 'object') ? part.id : part);
+    var id = Number((part && typeof part === 'object') ? part.look || part.id : part);       // the part's look, not its number
     if (id >= 1) return id | 0;
     var parts = PW.parts || [];
     for (var i = 0; i < parts.length; i++) {
-      if (n >= parts[i].from && n <= parts[i].to) return Number(parts[i].id) >= 1 ? parts[i].id | 0 : i + 1;
+      if (n >= parts[i].from && n <= parts[i].to) return Number(parts[i].look || parts[i].id) >= 1 ? (parts[i].look || parts[i].id) | 0 : i + 1;
     }
     return n <= 12 ? 1 : (n <= 18 ? 2 : (n <= 22 ? 3 : (n <= 28 ? 4 : (n <= 38 ? 5 : (n <= 50 ? 6 : 0)))));
   }
